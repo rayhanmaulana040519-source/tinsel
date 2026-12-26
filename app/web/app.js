@@ -897,6 +897,27 @@
       row.appendChild(create('strong', '', run.headline || 'Brief'));
       const counts = (run.nice ? run.nice.length : 0) + ' nice · ' + (run.naughty ? run.naughty.length : 0) + ' naughty · ' + (run.actions_count || 0) + ' action' + ((run.actions_count || 0) === 1 ? '' : 's');
       row.appendChild(create('p', '', counts));
+      const published = Array.isArray(run.published) ? run.published : [];
+      if (published.length) {
+        const line = create('div', 'published-list');
+        published.forEach((entry) => {
+          const status = entry.status || 'failed';
+          const label = 'Morning brief → ' + (entry.repo || 'repo') + (entry.number ? '#' + entry.number : '') + ' (' + status + ')';
+          const url = safeUrl(entry.html_url);
+          if (url && status !== 'failed') {
+            const chip = create('a', 'published-chip', label + ' ↗');
+            chip.href = url;
+            chip.target = '_blank';
+            chip.rel = 'noopener noreferrer';
+            line.appendChild(chip);
+          } else {
+            const chip = create('span', 'published-chip' + (status === 'failed' ? ' failed' : ''), label);
+            if (entry.error) chip.title = entry.error;
+            line.appendChild(chip);
+          }
+        });
+        row.appendChild(line);
+      }
       container.appendChild(row);
     });
   }

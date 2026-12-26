@@ -395,6 +395,27 @@ class ScheduleTests(unittest.TestCase):
                 self.assertFalse(info["enabled"])
                 self.assertEqual(info["next_wake"], "")
 
+    def test_schedule_persists_from_service_env_for_cli_automation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            service_env = {
+                "TINSEL_OPERATOR_KEY": "test-key",
+                "TINSEL_BRIEF_ENABLED": "1",
+                "TINSEL_BRIEF_HOUR": "7",
+                "TINSEL_BRIEF_MINUTE": "30",
+                "TINSEL_BRIEF_TIMEZONE": "Asia/Jakarta",
+                "TINSEL_BRIEF_AUTOMATION": "morning-brief",
+            }
+            store = Store(data_dir=tmp, seed_env=service_env)
+            self.assertEqual(store.get_setting("brief_schedule")["timezone"], "Asia/Jakarta")
+            # A CLI process (automation) has no TINSEL_BRIEF_* env vars; it must read the persisted schedule.
+            with patch.dict(os.environ, {}, clear=True):
+                agent = TinselAgent(store, gateway=FakeGateway(), github=FakeGitHub([]), planner=FakePlanner())
+                info = agent.schedule_info(now=datetime(2026, 12, 26, 20, 0, tzinfo=timezone.utc))
+                self.assertTrue(info["enabled"])
+                self.assertEqual(info["timezone"], "Asia/Jakarta")
+                self.assertEqual(info["cron"], "30 7 * * *")
+                self.assertEqual(info["next_wake"], "2026-12-27T07:30:00+07:00")
+
 
 class PublishTests(unittest.TestCase):
     def test_publish_daily_briefs_routes_and_is_idempotent(self):
