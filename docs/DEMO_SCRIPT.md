@@ -7,7 +7,7 @@ Target length: **2:45–2:55** (hard cap: 3:00). Video demos are optional but ea
 - [ ] Sprite is deployed: <https://tinsel-camxj.sprites.app/> loads and shows **Sprite connected**, **Morning brief 07:00 Asia/Jakarta** and both connectors connected.
 - [ ] The watchlist contains `rayhanmaulana040519-source/tinsel` (the repo has open backlog issues #1–#5, daily brief issue #6, and delivered actions from earlier runs).
 - [ ] You copied the **operator key** privately (from deploy output / `docs` credentials); never show it on screen while typing.
-- [ ] OpenRouter is connected; `openrouter/free` can take 20–75 seconds. If it exceeds 75 seconds, Tinsel automatically falls back to deterministic triage and says so in the brief — that is a feature, not a failure.
+- [ ] OpenRouter is connected; `openrouter/free` can take 20–88 seconds. If it exceeds ~88 seconds, Tinsel automatically falls back to deterministic triage and says so in the brief — that is a feature, not a failure.
 - [ ] Browser zoom is comfortable, notifications are silenced, and a second tab has the GitHub repo open (issue #5 and issue #6).
 - [ ] Dry-run once. You do **not** need to create new labels/comments on camera if using the already-delivered run — simply show the completed actions and history. If you press **Run Tinsel now** and get fresh pending actions, approve one to show the full loop.
 

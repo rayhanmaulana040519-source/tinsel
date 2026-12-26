@@ -179,7 +179,7 @@ def allowed_action_repos(settings: dict[str, Any]) -> list[str]:
 class OpenRouterPlanner:
     """Ask an OpenRouter model through the Sprites connector."""
 
-    def __init__(self, gateway: GatewayClient, timeout: float = 75.0) -> None:
+    def __init__(self, gateway: GatewayClient, timeout: float = 88.0) -> None:
         self.gateway = gateway
         self.timeout = timeout
 
