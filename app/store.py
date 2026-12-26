@@ -39,10 +39,11 @@ def _env_bool(value: str | None) -> bool:
 
 def _parse_env_repos(value: str | None) -> list[str]:
     repos: list[str] = []
-    for owner, name in _REPO_RE.findall(str(value or "")):
+    for match in _REPO_RE.findall(str(value or "")):
+        repo = match.strip()
+        owner, name = repo.split("/", 1)
         if owner in {".", ".."} or name in {".", ".."}:
             continue
-        repo = f"{owner}/{name}"
         if repo not in repos:
             repos.append(repo)
     return repos[:8]

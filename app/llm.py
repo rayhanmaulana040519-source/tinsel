@@ -201,40 +201,54 @@ def _item_signals(item: dict[str, Any], now: datetime) -> dict[str, Any]:
     text = f"{title_lower} {label_text}"
     updated = _parse_datetime(item.get("updated_at"))
     days_stale = max(0, (now - updated).days) if updated else 0
-    score = 0
+    nice_score = 0
+    naughty_score = 0
     reasons: list[str] = []
 
     if any(word in text for word in ("security", "cve", "vulnerability")):
-        score += 5
+        nice_score += 5
         reasons.append("security")
     if any(word in text for word in ("critical", "urgent", "p0", "blocker")):
-        score += 4
+        nice_score += 4
         reasons.append("urgent")
     if "bug" in labels or any(word in title_lower for word in ("crash", "broken", "error", "fail", "fix")):
-        score += 3
+        nice_score += 3
         reasons.append("bug")
     if item.get("kind") == "pr":
         if item.get("draft"):
-            score += 1
+            nice_score += 1
+            naughty_score += 1
         else:
-            score += 2
+            nice_score += 2
             reasons.append("pull request")
         if any(word in text for word in ("review", "ready")):
-            score += 2
+            nice_score += 2
             reasons.append("review")
     if "good first issue" in label_text or "help wanted" in label_text:
-        score += 1
-    if int(item.get("comments") or 0) == 0:
-        score += 1
-    if not labels:
-        score += 1
+        nice_score += 1
+    if days_stale <= 3:
+        nice_score += 2
+    elif days_stale <= 7:
+        nice_score += 1
+    if days_stale <= 7 and int(item.get("comments") or 0) == 0:
+        nice_score += 1
     if days_stale > 14:
-        score += 2
+        naughty_score += 3
         reasons.append(f"quiet for {days_stale} days")
     elif days_stale > 7:
-        score += 1
+        naughty_score += 2
         reasons.append(f"quiet for {days_stale} days")
-    return {"score": score, "days_stale": days_stale, "reasons": reasons, "labels": labels}
+    if int(item.get("comments") or 0) == 0:
+        naughty_score += 1
+    if not labels:
+        naughty_score += 1
+    return {
+        "nice_score": nice_score,
+        "naughty_score": naughty_score,
+        "days_stale": days_stale,
+        "reasons": reasons,
+        "labels": labels,
+    }
 
 
 def _nice_reason(signals: dict[str, Any], item: dict[str, Any]) -> str:
@@ -249,9 +263,9 @@ def _nice_reason(signals: dict[str, Any], item: dict[str, Any]) -> str:
         if item.get("draft"):
             return "A draft pull request that could use a nudge or feedback."
         return "An open pull request that is ready for a review decision."
-    if "quiet for" in " ".join(reasons):
-        return "It has been quiet for a while, so a small response could unblock it."
-    return "Recently active and worth steering while context is fresh."
+    if signals["days_stale"] <= 3:
+        return "Fresh and active — steer it while the context is still warm."
+    return "Worth a look while it is still easy to move forward."
 
 
 def _nice_next_step(item: dict[str, Any]) -> str:
@@ -305,26 +319,36 @@ def heuristic_plan(
     for item in items:
         signals = _item_signals(item, now)
         scored.append((item, signals))
-    scored.sort(
-        key=lambda pair: (
-            -int(pair[1]["score"]),
-            -int(pair[1]["days_stale"]),
-            str(pair[0].get("updated_at") or ""),
-            int(pair[0].get("number") or 0),
-        ),
-        reverse=False,
-    )
 
-    nice_count = min(3, max(1, (len(scored) + 1) // 2))
-    nice_pairs = scored[:nice_count]
-    naughty_pairs = sorted(
-        scored[nice_count:],
+    nice_sorted = sorted(
+        scored,
         key=lambda pair: (
-            -int(pair[1]["days_stale"]),
-            int(pair[1]["score"]),
+            -int(pair[1]["nice_score"]),
+            int(pair[1]["days_stale"]),
             int(pair[0].get("number") or 0),
         ),
-    )[:4]
+    )
+    nice_pairs = [pair for pair in nice_sorted if pair[1]["nice_score"] > 0][:3]
+    if not nice_pairs and nice_sorted:
+        nice_pairs = nice_sorted[:1]
+    nice_ids = {
+        (pair[0].get("repo"), pair[0].get("number"))
+        for pair in nice_pairs
+    }
+    remaining = [
+        pair for pair in scored
+        if (pair[0].get("repo"), pair[0].get("number")) not in nice_ids
+    ]
+    remaining.sort(
+        key=lambda pair: (
+            -int(pair[1]["naughty_score"]),
+            -int(pair[1]["days_stale"]),
+            int(pair[0].get("number") or 0),
+        )
+    )
+    naughty_pairs = [pair for pair in remaining if pair[1]["naughty_score"] >= 2][:4]
+    if not naughty_pairs and remaining:
+        naughty_pairs = remaining[:2]
 
     def to_plan_item(item: dict[str, Any], why: str, next_step: str) -> dict[str, Any]:
         return {
