@@ -172,6 +172,9 @@ The deploy script writes least-privilege access policies using the Sprite name p
 - **Prompt-injection aware.** Issue titles and bodies are passed as untrusted data; unknown items from the model are dropped and titles/URLs come from the fetched GitHub data.
 - **Mutating API requires the operator key.** `POST /api/run`, `/api/apply`, `/api/settings` require `X-Tinsel-Key` (or `Authorization: Bearer`). Keys are compared with `hmac.compare_digest`. The public dashboard exposes read-only state.
 - **Security headers.** CSP, `nosniff`, `X-Frame-Options: DENY`, no-referrer, no-store API responses, strict static file whitelist.
+- **Ask Tinsel guardrails.** Task plans use the same validator as briefs: only `label`, `comment`, `create_issue`; at most four actions; label/comment must reference existing filtered items; `create_issue` routes to a destination; unsupported/destructive types are dropped; nothing executes until **Approve & run**; requests and results are stored and remembered.
+- **Morning automation safety.** The daily brief publishes only to routed destination repos, is idempotent per local date and destination (updates the same issue instead of duplicating), and records publish failures in the run without aborting the Sprite command.
+- **Watchlist controls.** Snoozes live in SQLite with automatic expiry; muting persists per repo in settings; both require the operator key and immediately exclude items from briefs and Ask Tinsel.
 
 ## Dashboard API
 

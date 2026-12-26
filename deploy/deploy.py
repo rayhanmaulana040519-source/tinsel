@@ -361,6 +361,14 @@ def register_service(token: str, name: str, env: dict[str, str]) -> None:
     raise_event_error(events, f"Registering the http service on {name} failed")
 
 
+def restart_service(token: str, name: str) -> None:
+    """Explicitly restart the http service so updated files and env always load."""
+    try:
+        api_json(token, "POST", f"/sprites/{name}/services/http/restart", payload={})
+    except DeployError as exc:
+        print(f"Service restart warning: {exc}")
+
+
 def wait_for_service_ready(token: str, name: str, timeout: float = 60.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -738,6 +746,8 @@ def main(argv: list[str] | None = None) -> int:
         env, operator_key = build_env(args, existing_env, repos)
         print("Registering the http service on port 8080...")
         register_service(token, sprite_name, env)
+        print("Restarting the http service to load the new code and environment...")
+        restart_service(token, sprite_name)
 
         ready = wait_for_service_ready(token, sprite_name, timeout=60)
         if not ready:
