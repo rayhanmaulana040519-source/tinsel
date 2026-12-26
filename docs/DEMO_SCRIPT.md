@@ -7,12 +7,12 @@ Target length: **2:45–2:55** (hard cap: 3:00). Video demos are optional but ea
 - [ ] Sprite is deployed: <https://tinsel-camxj.sprites.app/> loads and shows **Sprite connected**.
 - [ ] GitHub connector is connected and the dashboard shows **GitHub · Connected as @rayhanmaulana040519-source**. The Sprite prefix `tinsel` is allowed in the connector's access policy.
 - [ ] OpenRouter connector is connected (managed). `openrouter/free` is the selected model.
-- [ ] The watchlist contains the public repo you want to demo, e.g. `rayhanmaulana040519-source/tinsel`.
-- [ ] That repo has **at least 3 open issues/PRs** with a mix of labels (a `bug` issue, a stale issue, and a PR or feature request). Keep one issue ready where Tinsel can safely add a label or leave a constructive comment.
+- [ ] The watchlist contains `rayhanmaulana040519-source/tinsel`. That repo already has five open backlog issues (#1–#5) ready to triage; keep them open for the demo.
+- [ ] Keep one issue ready where Tinsel can safely add a label or leave a constructive comment (issue #5 is a good candidate).
 - [ ] You have your **operator key** copied somewhere private (from deploy output; not shown on screen while typing).
 - [ ] Browser zoom is comfortable and notifications are silenced. Use a clean browser window.
 - [ ] Prepare a second tab with the GitHub repo open so you can show the real action result at the end.
-- [ ] Dry-run the flow once so the first on-camera run is quick. The OpenRouter free route can take 5–20 seconds; the built-in fallback is instant.
+- [ ] Dry-run the flow once so the first on-camera run is quick. The OpenRouter `openrouter/free` route can take 20–45 seconds; the built-in fallback is instant.
 
 ## Shot list and narration
 
@@ -39,7 +39,7 @@ Target length: **2:45–2:55** (hard cap: 3:00). Video demos are optional but ea
 
 ### 0:55–1:35 — Run Tinsel now
 
-**Screen:** Tap **Run Tinsel now**. Button shows "Checking the workshop…". Wait for the brief to appear. Then highlight:
+**Screen:** Tap **Run Tinsel now**. Button shows "Checking the workshop…". Wait for the brief to appear (the free OpenRouter route can take ~20–45 seconds; cut the wait in editing if needed). Then highlight:
 1. The **Today's brief** headline and summary, plus the **OpenRouter via connector** chip.
 2. **The Nice List**: the bug / important item with its "why" and "next step".
 3. **The Naughty List**: the stale or unlabeled item.
