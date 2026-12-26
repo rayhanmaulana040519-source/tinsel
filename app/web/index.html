@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tinsel · Your repos made the Nice List</title>
+  <meta name="description" content="Tinsel is a personal GitHub chief-of-staff that lives on a Fly.io Sprite and works through Sprites connectors.">
+  <meta name="theme-color" content="#071b16">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div class="snow" aria-hidden="true"></div>
+  <div class="light-string" aria-hidden="true">
+    <span></span><span></span><span></span><span></span><span></span><span></span>
+    <span></span><span></span><span></span><span></span><span></span><span></span>
+  </div>
+
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Tinsel home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M24 5v38"/><path d="M12 12c0 8 5 13 12 13s12-5 12-13"/><path d="M10 35c4-5 9-7 14-7s10 2 14 7"/><path d="M24 5l3.2 6.5L34 12l-5 4.7 1.2 7.1L24 20.4l-6.2 3.4L19 16.7 14 12l6.8-.5z" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <strong>Tinsel</strong>
+        <small>personal agent on Fly.io Sprites</small>
+      </span>
+    </a>
+    <div class="topbar-actions">
+      <span id="sprite-pill" class="pill pill-muted"><span class="pill-dot" aria-hidden="true"></span><span id="sprite-pill-text">Checking Sprite…</span></span>
+      <button id="unlock-btn" class="btn btn-quiet btn-small" type="button">Unlock controls</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">PERSONAL AGENT · FLY.IO HACK-MAS 2026</p>
+        <h1 id="hero-title">Your repos made the <em>Nice List.</em></h1>
+        <p class="lede">Tinsel is a personal GitHub chief-of-staff that lives on a Fly.io Sprite. It reads your open issues and pull requests through a Sprites connector, asks OpenRouter what matters, and waits for your okay before touching GitHub.</p>
+        <div class="hero-actions">
+          <button id="run-btn" class="btn btn-primary" type="button" data-run-now>
+            <span class="btn-spark" aria-hidden="true">✦</span><span class="btn-label">Run Tinsel now</span>
+          </button>
+          <a class="btn btn-quiet" href="#settings">Tune the watchlist</a>
+        </div>
+        <ul class="trust-list" aria-label="How Tinsel handles credentials">
+          <li><span class="check" aria-hidden="true">✓</span> GitHub &amp; OpenRouter keys stay in the Fly.io gateway</li>
+          <li><span class="check" aria-hidden="true">✓</span> Labels, comments &amp; new issues need your approval</li>
+          <li><span class="check" aria-hidden="true">✓</span> Memory lives in SQLite on the Sprite disk</li>
+        </ul>
+      </div>
+
+      <aside class="status-card" aria-label="Tinsel status">
+        <div class="status-card-top">
+          <span class="live-dot" id="live-dot" aria-hidden="true"></span>
+          <span class="status-card-title" id="sprite-status-text">Waking the workshop…</span>
+          <span class="status-time" id="last-run-time">—</span>
+        </div>
+        <div class="status-metrics">
+          <div class="metric">
+            <strong id="stat-runs">0</strong>
+            <span>briefs remembered</span>
+          </div>
+          <div class="metric">
+            <strong id="stat-actions">0</strong>
+            <span>actions delivered</span>
+          </div>
+        </div>
+        <dl class="status-rows">
+          <div><dt>Watched repos</dt><dd id="stat-repos">0</dd></div>
+          <div><dt>Connector gateway</dt><dd id="gateway-state">Checking…</dd></div>
+          <div><dt>Memory</dt><dd>SQLite · persistent disk</dd></div>
+        </dl>
+        <div class="connector-list" id="connector-list" aria-live="polite"></div>
+      </aside>
+    </section>
+
+    <section id="setup-banner" class="callout hidden" aria-live="polite">
+      <div class="callout-copy">
+        <span class="callout-icon" aria-hidden="true">!</span>
+        <div>
+          <strong id="setup-banner-title">One small thing first</strong>
+          <p id="setup-banner-text"></p>
+        </div>
+      </div>
+      <a id="setup-banner-link" class="btn btn-secondary btn-small hidden" href="#" target="_blank" rel="noopener noreferrer">Open setup</a>
+    </section>
+
+    <section class="panel brief-panel" aria-labelledby="brief-heading">
+      <header class="section-head">
+        <div>
+          <p class="eyebrow">FROM THE WORKSHOP</p>
+          <h2 id="brief-heading">Today's brief</h2>
+        </div>
+        <div id="brief-meta" class="meta-row"></div>
+      </header>
+      <div id="brief-empty" class="empty-state">
+        <span class="empty-mark" aria-hidden="true">✦</span>
+        <h3>No brief yet</h3>
+        <p>Unlock controls and ask Tinsel to read your watched repos. It will draft a Nice List and Naughty List, then show any GitHub actions it thinks are worth doing.</p>
+        <button class="btn btn-secondary btn-small" type="button" data-run-now>Run Tinsel now</button>
+      </div>
+      <div id="brief-content" class="hidden">
+        <h3 id="brief-headline" class="brief-headline"></h3>
+        <p id="brief-summary" class="brief-summary"></p>
+        <ul id="brief-warnings" class="warnings hidden"></ul>
+      </div>
+    </section>
+
+    <section class="lists-grid" aria-label="Tinsel's lists">
+      <article class="list-card list-card-nice">
+        <header class="list-head">
+          <div class="list-title">
+            <span class="badge badge-nice">NICE</span>
+            <h2>The Nice List</h2>
+          </div>
+          <p>What deserves your attention next.</p>
+        </header>
+        <div id="nice-list" class="item-list" aria-live="polite"></div>
+      </article>
+
+      <article class="list-card list-card-naughty">
+        <header class="list-head">
+          <div class="list-title">
+            <span class="badge badge-naughty">NAUGHTY</span>
+            <h2>The Naughty List</h2>
+          </div>
+          <p>What is quietly going stale.</p>
+        </header>
+        <div id="naughty-list" class="item-list" aria-live="polite"></div>
+      </article>
+    </section>
+
+    <section class="panel action-panel" aria-labelledby="actions-heading">
+      <header class="section-head">
+        <div>
+          <p class="eyebrow">ELF POST</p>
+          <h2 id="actions-heading">Actions waiting for your okay</h2>
+        </div>
+        <span id="action-count" class="count-badge">0</span>
+      </header>
+      <p class="section-note">Tinsel only proposes labels, comments and new issues inside allowlisted repos. Nothing reaches GitHub until you approve it (unless auto-send is on in settings).</p>
+      <div id="action-list" class="action-list" aria-live="polite"></div>
+      <div id="action-footer" class="action-footer hidden">
+        <span id="action-selected-note" class="muted small"></span>
+        <button id="apply-btn" class="btn btn-primary" type="button">Approve &amp; send selected</button>
+      </div>
+    </section>
+
+    <section class="split-grid" aria-label="History and memory">
+      <article class="panel">
+        <header class="section-head compact">
+          <div>
+            <p class="eyebrow">WORKSHOP LOG</p>
+            <h2>Recent runs</h2>
+          </div>
+        </header>
+        <div id="history-list" class="stack-list"></div>
+      </article>
+      <article class="panel">
+        <header class="section-head compact">
+          <div>
+            <p class="eyebrow">PERSISTENT MEMORY</p>
+            <h2>What Tinsel remembers</h2>
+          </div>
+        </header>
+        <div id="memory-list" class="stack-list"></div>
+      </article>
+    </section>
+
+    <section class="panel settings-panel" id="settings" aria-labelledby="settings-heading">
+      <header class="section-head">
+        <div>
+          <p class="eyebrow">WATCHLIST</p>
+          <h2 id="settings-heading">Tinsel's beat</h2>
+        </div>
+        <button id="unlock-inline" class="btn btn-quiet btn-small" type="button">Unlock to edit</button>
+      </header>
+      <form id="settings-form" novalidate>
+        <fieldset id="settings-fieldset" class="settings-grid" disabled>
+          <label class="field field-wide">
+            <span>Repositories to watch</span>
+            <textarea id="setting-repos" rows="3" placeholder="owner/repo&#10;another-owner/another-repo" spellcheck="false" autocomplete="off"></textarea>
+            <small>One <code>owner/repo</code> per line, up to four. Tinsel reads their open issues and pull requests through the GitHub connector.</small>
+          </label>
+          <label class="field">
+            <span>Brief destination repo <em>optional</em></span>
+            <input id="setting-brief" type="text" placeholder="owner/repo" spellcheck="false" autocomplete="off">
+            <small>Extra allowlist destination for <code>create_issue</code> actions.</small>
+          </label>
+          <label class="field">
+            <span>OpenRouter model</span>
+            <input id="setting-model" type="text" placeholder="openrouter/free" spellcheck="false" autocomplete="off">
+            <small><code>openrouter/free</code> uses free model routing through the managed connector.</small>
+          </label>
+          <label class="check-row field-wide">
+            <input id="setting-auto" type="checkbox">
+            <span>
+              <strong>Send proposed actions automatically</strong>
+              <small>When off, Tinsel waits for your approval in Elf Post above.</small>
+            </span>
+          </label>
+        </fieldset>
+        <div class="settings-footer">
+          <span id="settings-hint" class="muted small">Unlock controls to edit Tinsel's watchlist.</span>
+          <button id="save-settings" class="btn btn-secondary" type="submit" disabled>Save changes</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-brand">
+      <span class="brand-mark small" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M24 5v38"/><path d="M12 12c0 8 5 13 12 13s12-5 12-13"/><path d="M10 35c4-5 9-7 14-7s10 2 14 7"/>
+        </svg>
+      </span>
+      <span>Built for <strong>Fly.io Hack-mas 2026</strong> · Runs on a Fly.io Sprite · Credentials stay in the Sprites gateway.</span>
+    </div>
+    <a id="code-link" class="footer-link hidden" href="#" target="_blank" rel="noopener noreferrer">Read the source on GitHub ↗</a>
+  </footer>
+
+  <dialog id="key-dialog" class="key-dialog" aria-labelledby="key-dialog-title">
+    <form id="key-form" novalidate>
+      <div class="dialog-top">
+        <span class="dialog-mark" aria-hidden="true">✦</span>
+        <button id="key-cancel-x" class="icon-btn" type="button" aria-label="Close">×</button>
+      </div>
+      <h2 id="key-dialog-title">Unlock Tinsel's controls</h2>
+      <p>Enter the operator key from your deploy output. It stays in this browser and is only sent to this Sprite.</p>
+      <label class="field">
+        <span>Operator key</span>
+        <input id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Tinsel operator key">
+      </label>
+      <p id="key-error" class="form-error hidden" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="key-cancel" class="btn btn-quiet" type="button">Cancel</button>
+        <button id="key-submit" class="btn btn-primary" type="submit">Unlock controls</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
