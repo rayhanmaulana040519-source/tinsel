@@ -52,13 +52,54 @@ Built for **Fly.io Hack-mas 2026** (December 26, 2026 – January 1, 2027).
 
 ## Features
 
-- **Festive command deck** — responsive dashboard with Nice List, Naughty List, action previews, run history and memory notes. No external fonts, scripts, images or build step.
-- **Connector health** — shows GitHub and OpenRouter status, setup links when missing, and the account GitHub is connected as.
+- **Festive command deck** — responsive dashboard with Nice List, Naughty List, action previews, run history, memory notes, per-repo health and connector status. No external fonts, scripts, images or build step.
+- **Daily morning briefings** — a native **Sprites 2 scheduled automation** (`morning-brief`, default 07:00 `Asia/Jakarta`) wakes the Sprite, plans the day, and publishes a `Tinsel Daily Brief — YYYY-MM-DD` GitHub issue in each destination repo. Re-running the same day **updates the same issue** (idempotent) instead of opening duplicates; publish failures are recorded safely and never abort the run. The dashboard shows the schedule, next wake time (computed in the configured timezone) and links to published briefs.
+- **Ask Tinsel command console** — describe a task in plain English; OpenRouter turns it into a preview of up to four allowlisted GitHub actions. Nothing is sent until you press **Approve & run**; **Dismiss** cancels without touching GitHub. The result is recorded in Tinsel's memory. Unsupported or destructive action types are dropped by the same validator used for daily briefs.
+- **Ugly Sweater Mode** — a gloriously tacky theme toggle with a knit-pattern background, blinking fairy lights, falling snow, a marquee banner and festive microcopy. The choice persists in `localStorage`; the dashboard stays readable and responsive, and `prefers-reduced-motion` is respected.
+- **Shareable screenshot card** — **Share card** renders a 1200×630 PNG summary of the live Sprite in the browser (Canvas, no dependencies). In Ugly Sweater Mode the card gets the full tacky treatment.
+- **Multi-repo watchlist with routing** — watch up to four repos, each with its own **priority** (high/normal/low, used in ordering, prompts and heuristic scoring), **focus labels** (only include items carrying one of these labels), **brief destination** (new issues and daily briefs route there; global fallback available) and **muted issues**. Per-repo status cards show health, counts, filters and destination alongside live connector health.
+- **Snooze & mute** — snooze any Nice/Naughty item for 1, 3 or 7 days (stored in SQLite, auto-expiring) or mute it permanently per repo. Snoozed and muted items are hidden from briefs, automatic runs and Ask Tinsel; wake or unmute them from the dashboard.
+- **Connector health** — shows GitHub and OpenRouter status, setup links when missing, and the GitHub account connected through the gateway.
 - **Approval queue ("Elf Post")** — proposed actions show their exact payload before sending. Select which ones to approve.
 - **OpenRouter via connector** — managed connector provisioned by the deploy script, scoped to the `tinsel` name prefix and only `/v1/chat/completions` and `/v1/models`.
-- **Deterministic fallback** — if OpenRouter is restricted, out of credits or returns junk, Tinsel still produces a useful brief using built-in signals (bugs, urgent labels, review-ready PRs, stale items).
+- **Deterministic fallback** — if OpenRouter is restricted, slow, out of credits or returns junk, Tinsel still produces a useful brief using built-in signals (bugs, urgent labels, review-ready PRs, stale items and repo priority).
 - **Operator key** — mutations require `X-Tinsel-Key` (constant-time comparison). Read-only state is public for the demo.
-- **Automation-ready CLI** — `python3 -m app.agent run --trigger scheduled --apply` can be wired into Sprites 2 scheduled automations (the dashboard's built-in morning-briefing automation is the next planned feature).
+- **CLI** — `python3 -m app.agent run`, `morning`, `apply`, `ask`, `doctor`, `state` (also available as `python3 tinsel.py …` from any working directory, which is what the Sprites automation runs).
+
+## Automation, Ask Tinsel and watchlist controls
+
+### Daily morning briefings (Sprites 2 automations)
+
+`deploy/deploy.py` creates or updates a Sprites 2 automation named `morning-brief`:
+
+- **Schedule:** cron `M H * * *` in an IANA timezone. Defaults: `07:00 Asia/Jakarta`. Configure with `--brief-hour`, `--brief-minute`, `--brief-tz`; pause with `--no-automation`.
+- **Action:** runs `/usr/bin/python3 /home/sprite/tinsel/tinsel.py morning` inside the Sprite (wakes it if asleep, then `sleep_if_woken`).
+- **What it does:** reads watched repos through the GitHub connector, applies muted/snoozed/focus-label filters and priorities, plans with OpenRouter (with deterministic fallback), publishes one issue per destination repo (`Tinsel Daily Brief — YYYY-MM-DD`, label `tinsel-brief`) and remembers the run.
+- **Idempotent:** the date is computed in the configured timezone; an existing issue with the same title is updated in place when the brief changes, left untouched when identical, and never duplicated.
+- **Routing:** repos are grouped by destination (`repo_configs[repo].brief_repo` → global `brief_repo` → the repo itself). Each destination gets only the sections for repos routed to it.
+- **Visibility:** the dashboard shows the next wake time and links to published briefs; the automation's `last_exit_code`, `last_run_at` and `next_run_at` remain visible in the Sprites API / `fly sprites` tooling.
+
+Trigger a manual test via SSH/console inside the Sprite (`python3 /home/sprite/tinsel/tinsel.py morning`), via the CLI locally (`python3 tinsel.py morning --no-publish`), or via the Sprites API `POST /v1/sprites/tinsel/automations/morning-brief/run`.
+
+### Ask Tinsel
+
+1. Open **Ask Tinsel**, unlock controls, type a request (or pick an example chip) and press **Plan it**.
+2. Tinsel fetches the current filtered items, calls OpenRouter through its connector with the task prompt and current memory, and validates the result: only existing items may be labelled/commented, `create_issue` is routed to the right destination, unsupported action types (including anything destructive) are dropped, and at most four actions survive.
+3. The plan is stored as a pending request and shown with exact payload previews. Press **Approve & run** to execute through the GitHub connector, or **Dismiss** to cancel.
+4. The outcome is appended to SQLite memory (and shown under **What Tinsel remembers**).
+
+Ask Tinsel requires the OpenRouter connector; it never falls back to a rule-based plan.
+
+### Multi-repo watchlist, snooze and mute
+
+- Each watched repo has `priority` (`high`/`normal`/`low`), `labels` (focus labels), `muted_issues` (numbers hidden forever) and `brief_repo` (destination). The settings UI edits these fields per repo; the API accepts the same structure as `repo_configs`.
+- **Snooze** an item for 1, 3 or 7 days; snoozes live in the `snoozes` SQLite table and expire automatically. **Wake now** removes a snooze.
+- **Mute** hides an item permanently until unmuted; muting clears an active snooze. Both controls require the operator key and are available on every Nice/Naughty item and in the **Snoozed & muted** panel.
+- **Per-repo status** cards show the latest run's open/considered counts, muted/snoozed/label-filtered counts, brief destination, priority and any read error, next to live connector health chips.
+
+### Ugly Sweater Mode and the share card
+
+Toggle **Ugly Sweater** in the header. The theme persists across reloads, swaps in tacky knit stripes, blinking lights, a scrolling marquee, falling snow glyphs and festive copy, and keeps the dashboard usable on phone and desktop. Press **Share card** to open a generated 1200×630 PNG summary (top Nice List item, stats, connectors, live URL) and download it for your social post. The card follows the active theme.
 
 ## Deploy to a Fly.io Sprite
 
@@ -77,17 +118,19 @@ From the repository root on any machine with Python 3 (no dependencies, no `flyc
 export SPRITES_TOKEN='fm2_...'
 python3 deploy/deploy.py \
   --repo OWNER/REPO \
-  --code-url https://github.com/OWNER/REPO
+  --code-url https://github.com/OWNER/REPO \
+  --brief-hour 7 --brief-tz Asia/Jakarta
 ```
 
 `deploy/deploy.py`:
 
 1. verifies the token and creates or reuses a Sprite named `tinsel` (with the `tinsel-agent` label);
-2. uploads `app/` as a small tarball over the Sprites API and unpacks it to `/home/sprite/tinsel` without touching `data/`;
-3. registers the `http` service on port 8080 with `/usr/bin/python3 -m app.server`, generating an operator key (or reusing the existing one);
+2. uploads `app/` and `tinsel.py` as a small tarball over the Sprites API and unpacks them to `/home/sprite/tinsel` without touching `data/`;
+3. registers the `http` service on port 8080 with `/usr/bin/python3 -m app.server`, generating an operator key (or reusing the existing one) and storing the schedule settings in the service environment;
 4. makes the Sprite URL public (pass `--private` to keep it private);
 5. provisions the managed OpenRouter connector and scopes OpenRouter and GitHub policies to the `tinsel` name prefix;
-6. polls `/api/health`, then prints the live URL, connector status and **operator key**.
+6. creates or updates the Sprites 2 **`morning-brief` automation** (default 07:00 `Asia/Jakarta`, idempotent timezone recreation when the timezone changes, paused with `--no-automation`);
+7. polls `/api/health`, then prints the live URL, connector status, automation schedule and **operator key**.
 
 If GitHub is not connected yet, the script prints a dashboard setup link. After you authorize GitHub and save its access policy, scope the policy from your machine with:
 
@@ -95,9 +138,9 @@ If GitHub is not connected yet, the script prints a dashboard setup link. After 
 SPRITES_TOKEN='fm2_...' python3 deploy/deploy.py --connectors-only
 ```
 
-Save the printed operator key privately. It unlocks Run, Approve and Settings in the dashboard. Redeploys reuse the key stored in the Sprite service environment unless you pass `--rotate-key`.
+Save the printed operator key privately. It unlocks Run, Approve, Settings, Snooze/Mute and Ask Tinsel in the dashboard. Redeploys reuse the key and schedule stored in the Sprite service environment unless you pass `--rotate-key` or new schedule flags.
 
-Useful flags: `--name tinsel`, `--repo owner/repo` (repeat or comma-separate, up to four), `--brief-repo owner/repo`, `--model openrouter/free`, `--auto-apply`, `--private`, `--operator-key`, `--rotate-key`, `--code-url`, `--connectors-only`, `--skip-connectors`.
+Useful flags: `--name tinsel`, `--repo owner/repo` (repeat or comma-separate, up to four), `--brief-repo owner/repo`, `--model openrouter/free`, `--auto-apply`, `--private`, `--operator-key`, `--rotate-key`, `--code-url`, `--brief-hour` (0–23), `--brief-minute` (0–59), `--brief-tz` (IANA, default `Asia/Jakarta`), `--no-automation`, `--connectors-only`, `--skip-connectors`.
 
 ### First run
 
@@ -135,10 +178,15 @@ The deploy script writes least-privilege access policies using the Sprite name p
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/health` | none | Liveness probe: `{"status":"ok","app":"tinsel","version":"0.1.0"}`. |
-| `GET` | `/api/state` | optional | Read-only state; with a valid `X-Tinsel-Key` sets `operator.authenticated: true`. |
-| `POST` | `/api/run` | key | Discover connectors, read watched repos, plan with OpenRouter (or fallback), save run and pending actions. |
-| `POST` | `/api/apply` | key | Body `{"run_id": 1, "action_ids": [1, 2]}`; sends selected pending actions through GitHub connector. |
-| `POST` | `/api/settings` | key | Update `watch_repos`, `brief_repo`, `model`, `auto_apply`. |
+| `GET` | `/api/state` | optional | Read-only state including connectors, schedule, latest run, repo stats, asks, snoozes and memory; with a valid `X-Tinsel-Key` sets `operator.authenticated: true`. |
+| `POST` | `/api/run` | key | Discover connectors, read filtered watched repos, plan with OpenRouter (or fallback), save run, repo stats and pending actions. Optional `{"publish": true}` publishes the brief issue now. |
+| `POST` | `/api/apply` | key | Body `{"run_id": 1, "action_ids": [1, 2]}`; sends selected pending actions through the GitHub connector. |
+| `POST` | `/api/settings` | key | Update `watch_repos`, `repo_configs`, `brief_repo`, `model`, `auto_apply`. |
+| `POST` | `/api/ask` | key | Body `{"prompt": "…"}`; OpenRouter plans a safe action preview and stores a pending request. |
+| `POST` | `/api/ask/apply` | key | Body `{"ask_id": 1}`; executes the pending actions for an Ask Tinsel request and records the result in memory. |
+| `POST` | `/api/ask/dismiss` | key | Body `{"ask_id": 1}`; cancels pending actions without calling GitHub. |
+| `POST` | `/api/snooze` | key | Body `{"repo": "o/r", "number": 5, "days": 3}` or `{"repo": "o/r", "number": 5, "remove": true}`. |
+| `POST` | `/api/mute` | key | Body `{"repo": "o/r", "number": 5, "muted": true}` (or `false` to unmute). |
 
 ## Persistence and operations
 
@@ -163,7 +211,9 @@ python3 -m unittest discover -s tests -v
 
 # CLI
 python3 -m app.agent doctor
-python3 -m app.agent run --trigger scheduled
+python3 -m app.agent run --trigger scheduled --publish
+python3 -m app.agent morning --no-publish
+python3 -m app.agent ask "Label the most urgent bug"
 python3 -m app.agent apply --run-id 1
 ```
 
@@ -176,10 +226,14 @@ python3 -m app.agent apply --run-id 1
 | `TINSEL_DATA_DIR` | `<repo>/data` | Where `tinsel.db` and the local operator key live. |
 | `TINSEL_OPERATOR_KEY` | generated | Key required for mutations. Deploy sets this in the service environment. |
 | `TINSEL_WATCH_REPOS` | empty | Comma-separated `owner/repo` values used to seed the watchlist on first boot. |
-| `TINSEL_BRIEF_REPO` | empty | Optional destination repo for `create_issue` actions. |
+| `TINSEL_BRIEF_REPO` | empty | Optional global destination repo for `create_issue` actions and briefs. |
 | `TINSEL_MODEL` | `openrouter/free` | OpenRouter model id. |
 | `TINSEL_AUTO_APPLY` | `0` | `1` sends proposed actions automatically. |
 | `TINSEL_CODE_URL` | empty | Source URL shown in the dashboard footer. |
+| `TINSEL_BRIEF_ENABLED` | `0` | `1` when the deploy script configured the morning automation. |
+| `TINSEL_BRIEF_HOUR` / `TINSEL_BRIEF_MINUTE` | `7` / `0` | Local morning-brief time used for the dashboard schedule display. |
+| `TINSEL_BRIEF_TIMEZONE` | `UTC` in app, `Asia/Jakarta` from deploy | IANA timezone used to compute next wake and brief date. |
+| `TINSEL_BRIEF_AUTOMATION` | `morning-brief` | Sprites automation name shown in the dashboard. |
 | `TINSEL_GATEWAY_ENDPOINTS` | Sprites 2 + Sprites 1 defaults | Comma-separated gateway base URLs to probe. |
 | `TINSEL_DISABLE_AUTH` | unset | `1` disables operator-key checks (local development only). |
 
@@ -188,20 +242,22 @@ python3 -m app.agent apply --run-id 1
 ```
 app/
   server.py          HTTP server, static files, JSON API, auth gate
-  agent.py           orchestration, settings validation, plan finalisation, apply logic, CLI
+  agent.py           orchestration, settings/routing, plan finalisation, asks, snooze, CLI
   gateway.py         connector discovery and gateway HTTP client
-  github.py          GitHub REST through the connector
-  llm.py             OpenRouter planner, JSON extraction, deterministic fallback
-  store.py           SQLite schema and persistence
-  web/               index.html, app.css, app.js, favicon.svg
+  github.py          GitHub REST through the connector (issues, labels, comments, brief lookup/update)
+  llm.py             OpenRouter brief + task planners, JSON extraction, deterministic fallback
+  store.py           SQLite schema and persistence (settings, runs, actions, asks, snoozes, memories)
+  web/               index.html, app.css, extensions.css, app.js, favicon.svg
+tinsel.py            root CLI entry point used by Sprites automations
 deploy/
-  deploy.py          zero-dependency Sprites 2 deployment + connector setup
+  deploy.py          zero-dependency Sprites 2 deployment, connector setup and automation setup
 docs/
   DEMO_SCRIPT.md     3-minute demo video script
   X_POST.md          X/Bluesky/LinkedIn/Reddit drafts tagging @flydotio
   SUBMISSION.md      copy-paste answers for the Hack-mas Google Form
 tests/
   test_tinsel.py     unit tests for logic, store, agent and gateway normalisation
+  test_roadmap.py    tests for automation, Ask Tinsel, snooze/mute, routing and migrations
 ```
 
 ## Hack-mas submission checklist

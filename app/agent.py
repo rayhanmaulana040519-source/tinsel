@@ -479,19 +479,35 @@ class TinselAgent:
 
     # --------------------------------------------------------------- schedule
     def schedule_info(self, now: datetime | None = None) -> dict[str, Any]:
-        enabled = os.environ.get("TINSEL_BRIEF_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
-        try:
-            hour = int(os.environ.get("TINSEL_BRIEF_HOUR", "7"))
-        except ValueError:
-            hour = 7
-        try:
-            minute = int(os.environ.get("TINSEL_BRIEF_MINUTE", "0"))
-        except ValueError:
-            minute = 0
+        stored = self.store.get_setting("brief_schedule")
+        stored = stored if isinstance(stored, dict) else {}
+        use_env = "TINSEL_BRIEF_ENABLED" in os.environ or not stored
+        if use_env:
+            enabled = os.environ.get("TINSEL_BRIEF_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+            try:
+                hour = int(os.environ.get("TINSEL_BRIEF_HOUR", "7"))
+            except ValueError:
+                hour = 7
+            try:
+                minute = int(os.environ.get("TINSEL_BRIEF_MINUTE", "0"))
+            except ValueError:
+                minute = 0
+            tz_name = (os.environ.get("TINSEL_BRIEF_TIMEZONE") or "UTC").strip() or "UTC"
+            automation = (os.environ.get("TINSEL_BRIEF_AUTOMATION") or "morning-brief").strip() or "morning-brief"
+        else:
+            enabled = bool(stored.get("enabled"))
+            try:
+                hour = int(stored.get("hour", 7))
+            except (TypeError, ValueError):
+                hour = 7
+            try:
+                minute = int(stored.get("minute", 0))
+            except (TypeError, ValueError):
+                minute = 0
+            tz_name = str(stored.get("timezone") or "UTC").strip() or "UTC"
+            automation = str(stored.get("automation") or "morning-brief").strip() or "morning-brief"
         hour = hour if 0 <= hour <= 23 else 7
         minute = minute if 0 <= minute <= 59 else 0
-        tz_name = (os.environ.get("TINSEL_BRIEF_TIMEZONE") or "UTC").strip() or "UTC"
-        automation = (os.environ.get("TINSEL_BRIEF_AUTOMATION") or "morning-brief").strip() or "morning-brief"
         info: dict[str, Any] = {
             "enabled": enabled,
             "automation": automation,

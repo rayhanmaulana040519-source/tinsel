@@ -61,7 +61,17 @@
     const date = parseDate(value);
     if (!date) return '—';
     const diff = Date.now() - date.getTime();
-    if (diff < 0) return 'just now';
+    if (diff < 0) {
+      const ahead = Math.abs(diff);
+      if (ahead < 60 * 1000) return 'in a moment';
+      if (ahead < 60 * 60 * 1000) return 'in ' + Math.ceil(ahead / 60000) + 'm';
+      if (ahead < 24 * 60 * 60 * 1000) {
+        const hours = Math.floor(ahead / 3600000);
+        const minutes = Math.floor((ahead % 3600000) / 60000);
+        return 'in ' + hours + 'h' + (minutes ? ' ' + minutes + 'm' : '');
+      }
+      return 'in ' + Math.ceil(ahead / 86400000) + 'd';
+    }
     if (diff < 60 * 1000) return 'just now';
     if (diff < 60 * 60 * 1000) return Math.floor(diff / 60000) + 'm ago';
     if (diff < 24 * 60 * 60 * 1000) return Math.floor(diff / 3600000) + 'h ago';

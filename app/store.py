@@ -24,6 +24,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "auto_apply": False,
     "model": "openrouter/free",
     "repo_configs": {},
+    "brief_schedule": {},
 }
 
 _REPO_RE = re.compile(r"(?:https?://github\.com/)?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)")
@@ -215,6 +216,29 @@ class Store:
             self.set_setting("model", model or "openrouter/free")
         if self.get_setting("repo_configs") is None:
             self.set_setting("repo_configs", {})
+        if self.get_setting("brief_schedule") is None:
+            self.set_setting("brief_schedule", {})
+        # The HTTP service receives the schedule via environment variables. Persist
+        # it so CLI runs (automations) use the same timezone without needing env.
+        if "TINSEL_BRIEF_ENABLED" in env or "TINSEL_BRIEF_TIMEZONE" in env:
+            try:
+                hour = int(env.get("TINSEL_BRIEF_HOUR", "7"))
+            except (TypeError, ValueError):
+                hour = 7
+            try:
+                minute = int(env.get("TINSEL_BRIEF_MINUTE", "0"))
+            except (TypeError, ValueError):
+                minute = 0
+            self.set_setting(
+                "brief_schedule",
+                {
+                    "enabled": _env_bool(env.get("TINSEL_BRIEF_ENABLED")),
+                    "hour": hour if 0 <= hour <= 23 else 7,
+                    "minute": minute if 0 <= minute <= 59 else 0,
+                    "timezone": (env.get("TINSEL_BRIEF_TIMEZONE") or "UTC").strip() or "UTC",
+                    "automation": (env.get("TINSEL_BRIEF_AUTOMATION") or "morning-brief").strip() or "morning-brief",
+                },
+            )
 
     # ------------------------------------------------------------------ auth
     def check_operator_key(self, provided: str | None) -> bool:
