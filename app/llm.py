@@ -432,7 +432,7 @@ def heuristic_plan(
             int(pair[0].get("number") or 0),
         ),
     )
-    nice_pairs = [pair for pair in nice_sorted if pair[1]["nice_score"] > 0][:3]
+    nice_pairs = [pair for pair in nice_sorted if pair[1]["nice_score"] >= 2][:3]
     if not nice_pairs and nice_sorted:
         nice_pairs = nice_sorted[:1]
     nice_ids = {

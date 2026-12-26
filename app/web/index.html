@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#071b16">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/extensions.css">
 </head>
 <body>
   <div class="snow" aria-hidden="true"></div>
@@ -15,6 +16,10 @@
     <span></span><span></span><span></span><span></span><span></span><span></span>
     <span></span><span></span><span></span><span></span><span></span><span></span>
   </div>
+  <div class="sweater-banner" aria-hidden="true">
+    <div class="sweater-marquee">★ HO HO HO ★ TINSEL'S UGLY SWEATER MODE ★ YOUR REPOS MADE THE NICE LIST ★ FLY.IO HACK-MAS 2026 ★ HO HO HO ★ TINSEL'S UGLY SWEATER MODE ★ YOUR REPOS MADE THE NICE LIST ★ FLY.IO HACK-MAS 2026 ★</div>
+  </div>
+  <div id="sweater-snow" class="sweater-snow" aria-hidden="true"></div>
 
   <header class="topbar">
     <a class="brand" href="/" aria-label="Tinsel home">
@@ -30,6 +35,8 @@
     </a>
     <div class="topbar-actions">
       <span id="sprite-pill" class="pill pill-muted"><span class="pill-dot" aria-hidden="true"></span><span id="sprite-pill-text">Checking Sprite…</span></span>
+      <button id="sweater-btn" class="btn btn-quiet btn-small sweater-toggle" type="button" aria-pressed="false">Ugly Sweater</button>
+      <button id="share-btn" class="btn btn-quiet btn-small" type="button">Share card</button>
       <button id="unlock-btn" class="btn btn-quiet btn-small" type="button">Unlock controls</button>
     </div>
   </header>
@@ -37,9 +44,9 @@
   <main>
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="eyebrow">PERSONAL AGENT · FLY.IO HACK-MAS 2026</p>
-        <h1 id="hero-title">Your repos made the <em>Nice List.</em></h1>
-        <p class="lede">Tinsel is a personal GitHub chief-of-staff that lives on a Fly.io Sprite. It reads your open issues and pull requests through a Sprites connector, asks OpenRouter what matters, and waits for your okay before touching GitHub.</p>
+        <p class="eyebrow" id="hero-eyebrow">PERSONAL AGENT · FLY.IO HACK-MAS 2026</p>
+        <h1 id="hero-title">Your repos made the <em id="hero-title-em">Nice List.</em></h1>
+        <p class="lede" id="hero-lede">Tinsel is a personal GitHub chief-of-staff that lives on a Fly.io Sprite. It reads your open issues and pull requests through a Sprites connector, asks OpenRouter what matters, and waits for your okay before touching GitHub.</p>
         <div class="hero-actions">
           <button id="run-btn" class="btn btn-primary" type="button" data-run-now>
             <span class="btn-spark" aria-hidden="true">✦</span><span class="btn-label">Run Tinsel now</span>
@@ -71,6 +78,7 @@
         </div>
         <dl class="status-rows">
           <div><dt>Watched repos</dt><dd id="stat-repos">0</dd></div>
+          <div><dt>Morning brief</dt><dd id="schedule-state">—</dd></div>
           <div><dt>Connector gateway</dt><dd id="gateway-state">Checking…</dd></div>
           <div><dt>Memory</dt><dd>SQLite · persistent disk</dd></div>
         </dl>
@@ -107,6 +115,7 @@
         <h3 id="brief-headline" class="brief-headline"></h3>
         <p id="brief-summary" class="brief-summary"></p>
         <ul id="brief-warnings" class="warnings hidden"></ul>
+        <div id="brief-published" class="published-list hidden"></div>
       </div>
     </section>
 
@@ -134,6 +143,28 @@
       </article>
     </section>
 
+    <section class="panel repo-panel" aria-labelledby="repos-heading">
+      <header class="section-head">
+        <div>
+          <p class="eyebrow">WATCHLIST STATUS</p>
+          <h2 id="repos-heading">Your repos at a glance</h2>
+        </div>
+        <div id="repo-connector-health" class="meta-row"></div>
+      </header>
+      <p class="section-note">Per-repo health, priority, focus labels and briefing destination from the latest run. Connector health is checked live through the Sprites gateway.</p>
+      <div id="repo-list" class="repo-grid" aria-live="polite"></div>
+    </section>
+
+    <section id="snooze-panel" class="panel snooze-panel hidden" aria-labelledby="snooze-heading">
+      <header class="section-head compact">
+        <div>
+          <p class="eyebrow">HELD ITEMS</p>
+          <h2 id="snooze-heading">Snoozed &amp; muted</h2>
+        </div>
+      </header>
+      <div id="snooze-list" class="stack-list"></div>
+    </section>
+
     <section class="panel action-panel" aria-labelledby="actions-heading">
       <header class="section-head">
         <div>
@@ -150,8 +181,31 @@
       </div>
     </section>
 
-    <section class="split-grid" aria-label="History and memory">
-      <article class="panel">
+    <section class="panel ask-panel" aria-labelledby="ask-heading">
+      <header class="section-head">
+        <div>
+          <p class="eyebrow">COMMAND CONSOLE</p>
+          <h2 id="ask-heading">Ask Tinsel</h2>
+        </div>
+        <span class="meta-chip gold">OpenRouter plans → you approve</span>
+      </header>
+      <p class="section-note">Give Tinsel a task in plain English. It plans with OpenRouter, shows the exact GitHub actions, and waits for your approval before sending anything. Only allowlisted repos and safe actions are allowed.</p>
+      <div class="ask-form">
+        <label class="sr-only" for="ask-input">Ask Tinsel to do something</label>
+        <textarea id="ask-input" rows="2" maxlength="500" placeholder="e.g. Label the most urgent issue and leave a helpful comment"></textarea>
+        <div class="ask-form-actions">
+          <div class="ask-chips" aria-label="Example requests">
+            <button type="button" class="chip-btn" data-ask-suggestion="Label the most urgent bug and explain why it matters">Label the urgent bug</button>
+            <button type="button" class="chip-btn" data-ask-suggestion="Leave a polite nudge on a stale issue">Nudge a stale issue</button>
+            <button type="button" class="chip-btn" data-ask-suggestion="Open an issue outlining a three-step plan for next week">Draft a planning issue</button>
+          </div>
+          <button id="ask-btn" class="btn btn-secondary" type="button">Plan it</button>
+        </div>
+      </div>
+      <div id="ask-list" class="ask-list" aria-live="polite"></div>
+    </section>
+
+    <section class="split-grid" aria-label="History and memory">      <article class="panel">
         <header class="section-head compact">
           <div>
             <p class="eyebrow">WORKSHOP LOG</p>
@@ -181,15 +235,18 @@
       </header>
       <form id="settings-form" novalidate>
         <fieldset id="settings-fieldset" class="settings-grid" disabled>
-          <label class="field field-wide">
-            <span>Repositories to watch</span>
-            <textarea id="setting-repos" rows="3" placeholder="owner/repo&#10;another-owner/another-repo" spellcheck="false" autocomplete="off"></textarea>
-            <small>One <code>owner/repo</code> per line, up to four. Tinsel reads their open issues and pull requests through the GitHub connector.</small>
-          </label>
+          <div class="field field-wide">
+            <div class="watchlist-head">
+              <span>Repositories to watch</span>
+              <button id="add-repo-btn" class="btn btn-quiet btn-small" type="button">+ Add repo</button>
+            </div>
+            <div id="watchlist-rows" class="watchlist-rows"></div>
+            <small>Up to four repos. Each repo has its own priority, focus labels, muted issues and briefing destination; the LLM and built-in rules respect them.</small>
+          </div>
           <label class="field">
-            <span>Brief destination repo <em>optional</em></span>
+            <span>Default briefing destination <em>optional</em></span>
             <input id="setting-brief" type="text" placeholder="owner/repo" spellcheck="false" autocomplete="off">
-            <small>Extra allowlist destination for <code>create_issue</code> actions.</small>
+            <small>Used when a repo has no destination of its own. Leave empty to publish briefs back to the repo they came from.</small>
           </label>
           <label class="field">
             <span>OpenRouter model</span>
@@ -200,9 +257,10 @@
             <input id="setting-auto" type="checkbox">
             <span>
               <strong>Send proposed actions automatically</strong>
-              <small>When off, Tinsel waits for your approval in Elf Post above.</small>
+              <small>When off, Tinsel waits for your approval in Elf Post above. Ask Tinsel always waits for approval.</small>
             </span>
           </label>
+          <div class="schedule-note field-wide" id="settings-schedule"></div>
         </fieldset>
         <div class="settings-footer">
           <span id="settings-hint" class="muted small">Unlock controls to edit Tinsel's watchlist.</span>
@@ -242,6 +300,22 @@
         <button id="key-submit" class="btn btn-primary" type="submit">Unlock controls</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="share-dialog" class="key-dialog share-dialog" aria-labelledby="share-dialog-title">
+    <div class="share-dialog-body">
+      <div class="dialog-top">
+        <span class="dialog-mark" aria-hidden="true">✦</span>
+        <button id="share-close-x" class="icon-btn" type="button" aria-label="Close">×</button>
+      </div>
+      <h2 id="share-dialog-title">Shareable Tinsel card</h2>
+      <p>A ready-to-post summary of this Sprite, generated in your browser. In Ugly Sweater Mode the card gets the full gloriously tacky treatment.</p>
+      <canvas id="share-canvas" width="1200" height="630" aria-label="Shareable Tinsel summary card"></canvas>
+      <div class="dialog-actions">
+        <button id="share-close" class="btn btn-quiet" type="button">Close</button>
+        <a id="share-download" class="btn btn-primary" download="tinsel-share-card.png" href="#">Download PNG</a>
+      </div>
+    </div>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

@@ -10,6 +10,7 @@
     busy: null,
     selections: new Map(),
     afterUnlock: null,
+    sweater: localStorage.getItem('tinsel_sweater') === '1',
   };
 
   class ApiError extends Error {
@@ -143,7 +144,10 @@
     renderSetupBanner();
     renderBrief();
     renderLists();
+    renderRepoPanel();
+    renderSnoozePanel();
     renderActions();
+    renderAsks();
     renderHistory();
     renderMemory();
     renderSettings(forceSettings);
@@ -196,6 +200,18 @@
     setText('stat-repos', String((settings.watch_repos || []).length));
     setText('gateway-state', gateway.ok ? 'Linked' : 'Offline');
     $('gateway-state').title = gateway.endpoint || '';
+    const schedule = data.schedule || {};
+    const scheduleEl = $('schedule-state');
+    if (scheduleEl) {
+      if (schedule.enabled) {
+        const hh = String(schedule.hour || 0).padStart(2, '0') + ':' + String(schedule.minute || 0).padStart(2, '0');
+        scheduleEl.textContent = hh + ' ' + (schedule.timezone || 'UTC');
+        scheduleEl.title = schedule.next_wake ? 'Next wake: ' + fullDate(schedule.next_wake) : '';
+      } else {
+        scheduleEl.textContent = 'Not scheduled';
+        scheduleEl.title = 'Deploy with automation enabled to wake Tinsel every morning.';
+      }
+    }
     void githubConnected;
   }
 
@@ -360,6 +376,35 @@
       show(warnings, list.length > 0);
     }
 
+    const publishedBox = $('brief-published');
+    if (publishedBox) {
+      clear(publishedBox);
+      const list = Array.isArray(latest.published) ? latest.published : [];
+      if (list.length) {
+        publishedBox.appendChild(create('span', 'published-list-label', 'Morning brief'));
+        list.forEach((entry) => {
+          const status = entry.status || 'failed';
+          const label = (status === 'created' ? 'Published' : status === 'updated' ? 'Updated' : status === 'unchanged' ? 'Unchanged' : 'Failed')
+            + ' → ' + (entry.repo || 'repo') + (entry.number ? '#' + entry.number : '');
+          const url = safeUrl(entry.html_url);
+          let chip;
+          if (url && status !== 'failed') {
+            chip = create('a', 'published-chip', label + ' ↗');
+            chip.href = url;
+            chip.target = '_blank';
+            chip.rel = 'noopener noreferrer';
+          } else {
+            chip = create('span', 'published-chip' + (status === 'failed' ? ' failed' : ''), label);
+            if (entry.error) chip.title = entry.error;
+          }
+          publishedBox.appendChild(chip);
+        });
+        show(publishedBox, true);
+      } else {
+        show(publishedBox, false);
+      }
+    }
+
     if (meta) {
       const plannerChip = create('span', 'meta-chip ' + (latest.planner === 'openrouter' ? 'gold' : ''));
       plannerChip.textContent = latest.planner === 'openrouter'
@@ -371,6 +416,12 @@
       meta.appendChild(timeChip);
       const itemChip = create('span', 'meta-chip', (latest.item_count || 0) + ' item' + ((latest.item_count || 0) === 1 ? '' : 's') + ' checked');
       meta.appendChild(itemChip);
+      const schedule = state.data.schedule || {};
+      if (schedule.enabled && schedule.next_wake) {
+        const wakeChip = create('span', 'meta-chip mint', 'Next brief ' + relativeTime(schedule.next_wake));
+        wakeChip.title = 'Next wake: ' + fullDate(schedule.next_wake) + ' (' + (schedule.timezone || 'UTC') + ')';
+        meta.appendChild(wakeChip);
+      }
     }
   }
 
@@ -404,6 +455,30 @@
       foot.appendChild(link);
     }
     if (foot.childNodes.length) card.appendChild(foot);
+
+    const tools = create('div', 'item-tools');
+    const select = create('select', 'snooze-select');
+    select.setAttribute('aria-label', 'Snooze duration for ' + (item.repo || 'repo') + '#' + item.number);
+    [['1', '1 day'], ['3', '3 days'], ['7', '7 days']].forEach(([value, label]) => {
+      const option = create('option', '', label);
+      option.value = value;
+      if (value === '3') option.selected = true;
+      select.appendChild(option);
+    });
+    const snoozeBtn = create('button', 'mini-btn js-snooze', 'Snooze');
+    snoozeBtn.type = 'button';
+    snoozeBtn.dataset.itemAction = 'snooze';
+    snoozeBtn.dataset.repo = item.repo || '';
+    snoozeBtn.dataset.number = String(item.number);
+    const muteBtn = create('button', 'mini-btn danger js-mute', 'Mute');
+    muteBtn.type = 'button';
+    muteBtn.dataset.itemAction = 'mute';
+    muteBtn.dataset.repo = item.repo || '';
+    muteBtn.dataset.number = String(item.number);
+    tools.appendChild(select);
+    tools.appendChild(snoozeBtn);
+    tools.appendChild(muteBtn);
+    card.appendChild(tools);
     return card;
   }
 
@@ -427,6 +502,243 @@
       }
       items.forEach((item, index) => container.appendChild(buildItemCard(item, index)));
     }
+  }
+
+  function renderRepoPanel() {
+    const container = $('repo-list');
+    const health = $('repo-connector-health');
+    if (!container) return;
+    clear(container);
+    if (health) clear(health);
+    const data = state.data;
+    const settings = data.settings || {};
+    const repos = settings.watch_repos || [];
+    const configs = settings.repo_configs || {};
+    const latest = data.latest_run;
+    const stats = latest && Array.isArray(latest.repo_stats) ? latest.repo_stats : [];
+    const connectors = data.connectors || {};
+
+    if (health) {
+      ['github', 'openrouter'].forEach((provider) => {
+        const connector = connectors[provider];
+        if (!connector) return;
+        const status = connector.status || 'missing';
+        const chip = create('span', 'meta-chip ' + (status === 'connected' ? 'mint' : ''));
+        const dot = create('span', 'connector-dot ' + status);
+        dot.style.width = '7px';
+        dot.style.height = '7px';
+        chip.appendChild(dot);
+        chip.appendChild(document.createTextNode('' + (connector.display_name || provider) + ' · ' + status));
+        health.appendChild(chip);
+      });
+    }
+
+    if (!repos.length) {
+      container.appendChild(buildEmpty('No repos watched yet. Unlock controls and add up to four in Tinsel’s beat below.', true));
+      return;
+    }
+
+    repos.forEach((repo) => {
+      const cached = configs[repo] && typeof configs[repo] === 'object' ? configs[repo] : {};
+      const priority = String(cached.priority || 'normal').toLowerCase();
+      const focus = Array.isArray(cached.labels) ? cached.labels : [];
+      const muted = Array.isArray(cached.muted_issues) ? cached.muted_issues : [];
+      const destination = cached.brief_repo || settings.brief_repo || repo;
+      const stat = stats.find((entry) => entry && entry.repo === repo);
+      const card = create('article', 'repo-card' + (stat && stat.status === 'error' ? ' error' : ''));
+      const head = create('div', 'repo-card-head');
+      head.appendChild(create('span', 'repo-name', repo));
+      head.appendChild(create('span', 'priority-badge ' + priority, priority + ' priority'));
+      card.appendChild(head);
+
+      let healthText = '';
+      let healthClass = 'repo-health';
+      if (!stat) {
+        healthText = 'Not checked yet — run Tinsel to see this repo’s health.';
+        healthClass += ' idle';
+      } else if (stat.status === 'error') {
+        healthText = 'Last run error: ' + (stat.error || 'could not read this repo');
+        healthClass += ' error';
+      } else {
+        healthText = (stat.open_items || 0) + ' open · ' + (stat.considered || 0) + ' in the latest brief';
+        const extras = [];
+        if (stat.muted_filtered) extras.push(stat.muted_filtered + ' muted');
+        if (stat.snoozed_filtered) extras.push(stat.snoozed_filtered + ' snoozed');
+        if (stat.label_filtered) extras.push(stat.label_filtered + ' outside focus');
+        if (extras.length) healthText += ' (' + extras.join(', ') + ')';
+      }
+      card.appendChild(create('div', healthClass, healthText));
+
+      const destLine = create('div', 'repo-meta-line');
+      destLine.appendChild(document.createTextNode('Brief destination: '));
+      destLine.appendChild(create('strong', '', destination));
+      card.appendChild(destLine);
+
+      const focusLine = create('div', 'repo-meta-line');
+      focusLine.textContent = 'Focus labels: ' + (focus.length ? focus.join(', ') : 'all open items')
+        + ' · Muted: ' + (muted.length ? muted.map((n) => '#' + n).join(', ') : 'none');
+      card.appendChild(focusLine);
+      container.appendChild(card);
+    });
+  }
+
+  function renderSnoozePanel() {
+    const panel = $('snooze-panel');
+    const list = $('snooze-list');
+    if (!panel || !list) return;
+    clear(list);
+    const snoozes = Array.isArray(state.data.snoozes) ? state.data.snoozes : [];
+    const configs = (state.data.settings && state.data.settings.repo_configs) || {};
+    const mutedEntries = [];
+    Object.keys(configs).forEach((repo) => {
+      const muted = configs[repo] && Array.isArray(configs[repo].muted_issues) ? configs[repo].muted_issues : [];
+      muted.forEach((number) => mutedEntries.push({ repo, number }));
+    });
+    if (!snoozes.length && !mutedEntries.length) {
+      panel.classList.add('hidden');
+      return;
+    }
+    panel.classList.remove('hidden');
+    snoozes.forEach((snooze) => {
+      const row = create('div', 'snooze-row');
+      const main = create('div', 'snooze-row-main');
+      main.appendChild(create('span', 'ref-chip', snooze.repo + '#' + snooze.number));
+      main.appendChild(create('span', 'snooze-row-note', 'Snoozed until ' + fullDate(snooze.until)));
+      row.appendChild(main);
+      const button = create('button', 'mini-btn', 'Wake now');
+      button.type = 'button';
+      button.dataset.snoozeWake = '1';
+      button.dataset.repo = snooze.repo;
+      button.dataset.number = String(snooze.number);
+      row.appendChild(button);
+      list.appendChild(row);
+    });
+    mutedEntries.forEach((entry) => {
+      const row = create('div', 'snooze-row');
+      const main = create('div', 'snooze-row-main');
+      main.appendChild(create('span', 'ref-chip', entry.repo + '#' + entry.number));
+      main.appendChild(create('span', 'snooze-row-note', 'Muted — hidden from briefs and Ask Tinsel until unmuted.'));
+      row.appendChild(main);
+      const button = create('button', 'mini-btn', 'Unmute');
+      button.type = 'button';
+      button.dataset.muteRemove = '1';
+      button.dataset.repo = entry.repo;
+      button.dataset.number = String(entry.number);
+      row.appendChild(button);
+      list.appendChild(row);
+    });
+  }
+
+  function askStatusLabel(status) {
+    if (status === 'pending') return 'awaits your okay';
+    if (status === 'answered') return 'answered';
+    if (status === 'done') return 'delivered';
+    if (status === 'partial') return 'partly delivered';
+    if (status === 'failed') return 'failed';
+    if (status === 'dismissed') return 'dismissed';
+    return status || 'planned';
+  }
+
+  function askStatusClass(status) {
+    if (status === 'pending') return 'pending';
+    if (status === 'done' || status === 'answered') return 'done';
+    if (status === 'failed' || status === 'partial') return 'failed';
+    return '';
+  }
+
+  function buildAskActionRow(action) {
+    const row = create('div', 'ask-action');
+    const head = create('div', 'ask-action-head');
+    head.appendChild(create('span', 'action-type ' + (action.type || 'label'), actionTypeLabel(action.type)));
+    const target = (action.repo || 'repo') + (action.number ? '#' + action.number : ' · new issue');
+    head.appendChild(create('span', 'ref-chip', target));
+    head.appendChild(create('span', 'status-pill ' + (action.status || 'pending'), action.status || 'pending'));
+    row.appendChild(head);
+    if (action.reason) row.appendChild(create('p', 'action-reason', action.reason));
+    const preview = actionPreviewText(action);
+    if (preview) row.appendChild(create('pre', 'action-preview', preview));
+
+    if (action.status === 'done' && action.result) {
+      const result = create('div', 'action-result');
+      const url = safeUrl(action.result.html_url);
+      if (url) {
+        result.appendChild(document.createTextNode('Delivered on GitHub. '));
+        const link = create('a', '', 'View it ↗');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        result.appendChild(link);
+      } else {
+        result.textContent = action.type === 'label'
+          ? 'Labels applied: ' + ((action.result.applied || action.labels || []).join(', ') || 'done')
+          : 'Delivered to GitHub.';
+      }
+      row.appendChild(result);
+    } else if (action.status === 'failed') {
+      const message = (action.result && action.result.message) || 'GitHub did not accept this action.';
+      row.appendChild(create('div', 'action-result error', 'Failed: ' + message));
+    } else if (action.status === 'cancelled') {
+      row.appendChild(create('div', 'action-result', 'Cancelled — nothing was sent.'));
+    }
+    return row;
+  }
+
+  function renderAsks() {
+    const container = $('ask-list');
+    if (!container) return;
+    clear(container);
+    const asks = Array.isArray(state.data.asks) ? state.data.asks : [];
+    if (!asks.length) {
+      container.appendChild(buildEmpty('No requests yet. Ask Tinsel to label an issue, nudge a stale one, or open a planning issue.', true));
+      return;
+    }
+    asks.forEach((ask) => {
+      const status = ask.status || 'pending';
+      const item = create('article', 'ask-item ' + status);
+      const head = create('div', 'ask-head');
+      head.appendChild(create('span', 'status-pill ' + askStatusClass(status), askStatusLabel(status)));
+      head.appendChild(create('span', 'stack-meta', relativeTime(ask.created_at)));
+      head.appendChild(create('span', 'ask-id', 'ASK #' + ask.id));
+      item.appendChild(head);
+      item.appendChild(create('p', 'ask-prompt', ask.prompt || ''));
+      item.appendChild(create('p', 'ask-reply', ask.reply || ''));
+
+      const warnings = Array.isArray(ask.warnings) ? ask.warnings : [];
+      if (warnings.length) {
+        const list = create('ul', 'warnings');
+        warnings.forEach((warning) => list.appendChild(create('li', '', warning)));
+        item.appendChild(list);
+      }
+
+      const actions = Array.isArray(ask.actions) ? ask.actions : [];
+      if (actions.length) {
+        const actionList = create('div', 'ask-action-list');
+        actions.forEach((action) => actionList.appendChild(buildAskActionRow(action)));
+        item.appendChild(actionList);
+      }
+
+      const footer = create('div', 'ask-item-footer');
+      if (status === 'pending') {
+        footer.appendChild(create('span', 'muted small', 'Review the preview. Nothing is sent to GitHub until you approve.'));
+        const buttons = create('div', 'ask-buttons');
+        const approve = create('button', 'btn btn-primary btn-small', 'Approve & run');
+        approve.type = 'button';
+        approve.dataset.askApply = String(ask.id);
+        const dismiss = create('button', 'btn btn-quiet btn-small', 'Dismiss');
+        dismiss.type = 'button';
+        dismiss.dataset.askDismiss = String(ask.id);
+        buttons.appendChild(approve);
+        buttons.appendChild(dismiss);
+        footer.appendChild(buttons);
+      } else {
+        const note = status === 'answered' ? 'No GitHub action was needed.'
+          : status === 'dismissed' ? 'Dismissed without sending anything.'
+            : 'Result recorded in Tinsel’s memory.';
+        footer.appendChild(create('span', 'muted small', note));
+      }
+      item.appendChild(footer);
+      container.appendChild(item);
+    });
   }
 
   function actionTypeLabel(type) {
@@ -598,31 +910,186 @@
     });
   }
 
+  function renderScheduleNote() {
+    const node = $('settings-schedule');
+    if (!node) return;
+    const schedule = state.data.schedule || {};
+    if (schedule.enabled) {
+      const hh = String(schedule.hour || 0).padStart(2, '0') + ':' + String(schedule.minute || 0).padStart(2, '0');
+      node.className = 'schedule-note field-wide';
+      node.textContent = 'Morning automation: daily at ' + hh + ' ' + (schedule.timezone || 'UTC')
+        + ' via Sprites 2 automation “' + (schedule.automation || 'morning-brief') + '”. Next wake: '
+        + (schedule.next_wake ? fullDate(schedule.next_wake) : 'scheduled by Sprites')
+        + '. Change it by re-running deploy.py with --brief-hour / --brief-tz.';
+    } else {
+      node.className = 'schedule-note off field-wide';
+      node.textContent = 'Morning automation is not configured. Re-run deploy.py (without --no-automation) to create the daily Sprites 2 automation.';
+    }
+  }
+
+  function buildMutedChip(repo, number) {
+    const chip = create('span', 'muted-chip', '#' + number);
+    const button = create('button', '', 'Unmute');
+    button.type = 'button';
+    button.dataset.muteRemove = '1';
+    button.dataset.repo = repo;
+    button.dataset.number = String(number);
+    chip.appendChild(button);
+    return chip;
+  }
+
+  function buildWatchRow(repo, config) {
+    config = config || {};
+    const row = create('div', 'watch-row');
+    row.dataset.repoRow = '1';
+    const fields = create('div', 'watch-row-fields');
+
+    const repoField = create('label', 'field');
+    repoField.appendChild(create('span', '', 'Repo'));
+    const repoInput = create('input');
+    repoInput.type = 'text';
+    repoInput.className = 'watch-repo';
+    repoInput.placeholder = 'owner/repo';
+    repoInput.value = repo || '';
+    repoInput.spellcheck = false;
+    repoInput.autocomplete = 'off';
+    repoField.appendChild(repoInput);
+    fields.appendChild(repoField);
+
+    const priorityField = create('label', 'field');
+    priorityField.appendChild(create('span', '', 'Priority'));
+    const prioritySelect = create('select');
+    prioritySelect.className = 'watch-priority';
+    [['high', 'High'], ['normal', 'Normal'], ['low', 'Low']].forEach(([value, label]) => {
+      const option = create('option', '', label);
+      option.value = value;
+      if (value === (config.priority || 'normal')) option.selected = true;
+      prioritySelect.appendChild(option);
+    });
+    priorityField.appendChild(prioritySelect);
+    fields.appendChild(priorityField);
+
+    const labelsField = create('label', 'field');
+    labelsField.appendChild(create('span', '', 'Focus labels'));
+    const labelsInput = create('input');
+    labelsInput.type = 'text';
+    labelsInput.className = 'watch-labels';
+    labelsInput.placeholder = 'bug, security';
+    labelsInput.value = Array.isArray(config.labels) ? config.labels.join(', ') : '';
+    labelsInput.spellcheck = false;
+    labelsInput.autocomplete = 'off';
+    labelsField.appendChild(labelsInput);
+    fields.appendChild(labelsField);
+
+    const briefField = create('label', 'field');
+    briefField.appendChild(create('span', '', 'Brief destination'));
+    const briefInput = create('input');
+    briefInput.type = 'text';
+    briefInput.className = 'watch-brief';
+    briefInput.placeholder = 'default / same repo';
+    briefInput.value = config.brief_repo || '';
+    briefInput.spellcheck = false;
+    briefInput.autocomplete = 'off';
+    briefField.appendChild(briefInput);
+    fields.appendChild(briefField);
+
+    const remove = create('button', 'mini-btn danger remove-row', 'Remove');
+    remove.type = 'button';
+    remove.dataset.removeRow = '1';
+    fields.appendChild(remove);
+    row.appendChild(fields);
+
+    const muted = Array.isArray(config.muted_issues) ? config.muted_issues : [];
+    if (muted.length) {
+      const mutedWrap = create('div', 'watch-row-muted');
+      mutedWrap.appendChild(create('span', '', 'Muted:'));
+      muted.forEach((number) => mutedWrap.appendChild(buildMutedChip(repo || '?', number)));
+      row.appendChild(mutedWrap);
+    }
+    return row;
+  }
+
   function renderSettings(force) {
     const form = $('settings-form');
     const fieldset = $('settings-fieldset');
     const save = $('save-settings');
     const inline = $('unlock-inline');
     const hint = $('settings-hint');
+    const rowsWrap = $('watchlist-rows');
+    const addBtn = $('add-repo-btn');
     if (!form || !fieldset || !save) return;
     const settings = state.data.settings || {};
     const editing = form.contains(document.activeElement);
     if (force || !editing) {
-      $('setting-repos').value = (settings.watch_repos || []).join('\n');
       $('setting-brief').value = settings.brief_repo || '';
       $('setting-model').value = settings.model || 'openrouter/free';
       $('setting-auto').checked = Boolean(settings.auto_apply);
+      if (rowsWrap) {
+        clear(rowsWrap);
+        const repos = Array.isArray(settings.watch_repos) ? settings.watch_repos : [];
+        const configs = settings.repo_configs || {};
+        repos.forEach((repo) => {
+          const config = configs[repo] && typeof configs[repo] === 'object' ? configs[repo] : {};
+          rowsWrap.appendChild(buildWatchRow(repo, config));
+        });
+        if (!repos.length) rowsWrap.appendChild(buildWatchRow('', {}));
+      }
     }
+    renderScheduleNote();
     fieldset.disabled = !state.unlocked || Boolean(state.busy);
     save.disabled = !state.unlocked || Boolean(state.busy);
+    if (addBtn) addBtn.disabled = !state.unlocked || Boolean(state.busy);
     if (inline) {
       inline.classList.toggle('hidden', state.unlocked || !(state.data.operator && state.data.operator.required));
     }
     if (hint) {
       hint.textContent = state.unlocked
-        ? 'Watched repos and actions are limited to the allowlist above. Changes apply to the next run.'
+        ? 'Watched repos, focus labels, destinations and actions are limited to the allowlist above. Changes apply to the next run.'
         : 'Unlock controls to edit Tinsel’s watchlist.';
     }
+  }
+
+  function collectWatchRows() {
+    const wrap = $('watchlist-rows');
+    const repos = [];
+    const configs = {};
+    if (!wrap) return { watch_repos: repos, repo_configs: configs };
+    Array.from(wrap.querySelectorAll('[data-repo-row]')).forEach((row) => {
+      const repoInput = row.querySelector('.watch-repo');
+      const repo = (repoInput && repoInput.value ? repoInput.value : '').trim();
+      if (!repo) return;
+      const prioritySelect = row.querySelector('.watch-priority');
+      const labelsInput = row.querySelector('.watch-labels');
+      const briefInput = row.querySelector('.watch-brief');
+      const labels = (labelsInput && labelsInput.value ? labelsInput.value : '')
+        .split(',').map((part) => part.trim()).filter(Boolean);
+      const muted = [];
+      row.querySelectorAll('.muted-chip button[data-number]').forEach((button) => {
+        const value = Number(button.dataset.number);
+        if (Number.isFinite(value)) muted.push(value);
+      });
+      repos.push(repo);
+      configs[repo] = {
+        priority: prioritySelect ? prioritySelect.value : 'normal',
+        labels,
+        brief_repo: briefInput ? briefInput.value.trim() : '',
+        muted_issues: muted,
+      };
+    });
+    return { watch_repos: repos, repo_configs: configs };
+  }
+
+  function addWatchRow() {
+    const wrap = $('watchlist-rows');
+    if (!wrap) return;
+    if (wrap.querySelectorAll('[data-repo-row]').length >= 4) {
+      toast('Tinsel watches up to four repos in this version.', 'warn');
+      return;
+    }
+    const row = buildWatchRow('', { priority: 'normal', labels: [], muted_issues: [], brief_repo: '' });
+    wrap.appendChild(row);
+    const input = row.querySelector('.watch-repo');
+    if (input) input.focus();
   }
 
   function renderAuthControls() {
@@ -665,6 +1132,19 @@
 
     const save = $('save-settings');
     if (save) save.textContent = state.busy === 'save' ? 'Saving…' : 'Save changes';
+
+    const askBtn = $('ask-btn');
+    if (askBtn) {
+      askBtn.disabled = busy;
+      askBtn.textContent = state.busy === 'ask' ? 'Planning with OpenRouter…' : 'Plan it';
+    }
+
+    const addRepo = $('add-repo-btn');
+    if (addRepo) addRepo.disabled = busy || !state.unlocked;
+
+    document.querySelectorAll('[data-ask-apply], [data-ask-dismiss], [data-item-action], [data-snooze-wake], [data-mute-remove], [data-remove-row]').forEach((button) => {
+      if (button.tagName === 'BUTTON') button.disabled = busy;
+    });
 
     const keySubmit = $('key-submit');
     if (keySubmit) {
@@ -787,10 +1267,14 @@
       return;
     }
     if (state.busy) return;
-    const repoText = $('setting-repos').value;
-    const repos = repoText.split(/[\s,;]+/).map((part) => part.trim()).filter(Boolean);
+    const collected = collectWatchRows();
+    if (collected.watch_repos.length > 4) {
+      toast('Tinsel watches up to four repos in this version.', 'warn');
+      return;
+    }
     const payload = {
-      watch_repos: repos,
+      watch_repos: collected.watch_repos,
+      repo_configs: collected.repo_configs,
       brief_repo: $('setting-brief').value.trim(),
       model: $('setting-model').value.trim() || 'openrouter/free',
       auto_apply: Boolean($('setting-auto').checked),
@@ -871,6 +1355,468 @@
     }
   }
 
+  async function handleAsk() {
+    if (!state.unlocked) {
+      openKeyDialog(handleAsk);
+      return;
+    }
+    if (state.busy) return;
+    const input = $('ask-input');
+    const prompt = (input && input.value ? input.value : '').trim();
+    if (!prompt) {
+      toast('Tell Tinsel what you would like it to do first.', 'warn');
+      if (input) input.focus();
+      return;
+    }
+    setBusy('ask');
+    try {
+      const response = await request('/api/ask', { method: 'POST', body: { prompt } });
+      state.data = response.state;
+      state.unlocked = Boolean(response.state && response.state.operator && response.state.operator.authenticated);
+      if (input) input.value = '';
+      render(true);
+      const ask = response.ask || {};
+      if (ask.status === 'pending') toast('Plan ready — review the preview and approve it below.', 'ok');
+      else toast('Tinsel answered — check the request below.', 'ok');
+    } catch (error) {
+      handleActionError(error);
+    } finally {
+      setBusy(null);
+      if (state.data) render(false);
+    }
+  }
+
+  async function handleAskApply(askId) {
+    if (!state.unlocked) {
+      openKeyDialog(() => handleAskApply(askId));
+      return;
+    }
+    if (state.busy) return;
+    setBusy('ask-apply');
+    try {
+      const response = await request('/api/ask/apply', { method: 'POST', body: { ask_id: Number(askId) } });
+      state.data = response.state;
+      state.unlocked = Boolean(response.state && response.state.operator && response.state.operator.authenticated);
+      render(true);
+      const actions = (response.ask && response.ask.actions) || [];
+      const done = actions.filter((action) => action.status === 'done').length;
+      const failed = actions.filter((action) => action.status === 'failed').length;
+      if (failed) {
+        toast('Tinsel ran ' + done + ' action' + (done === 1 ? '' : 's') + '; ' + failed + ' failed. Check the request below.', 'warn');
+      } else {
+        toast('Tinsel ran ' + done + ' action' + (done === 1 ? '' : 's') + ' and remembered the result.', 'ok');
+      }
+    } catch (error) {
+      handleActionError(error);
+    } finally {
+      setBusy(null);
+      if (state.data) render(false);
+    }
+  }
+
+  async function handleAskDismiss(askId) {
+    if (!state.unlocked) {
+      openKeyDialog(() => handleAskDismiss(askId));
+      return;
+    }
+    if (state.busy) return;
+    setBusy('ask-dismiss');
+    try {
+      const response = await request('/api/ask/dismiss', { method: 'POST', body: { ask_id: Number(askId) } });
+      state.data = response.state;
+      state.unlocked = Boolean(response.state && response.state.operator && response.state.operator.authenticated);
+      render(true);
+      toast('Request dismissed — nothing was sent to GitHub.', 'ok');
+    } catch (error) {
+      handleActionError(error);
+    } finally {
+      setBusy(null);
+      if (state.data) render(false);
+    }
+  }
+
+  async function handleSnooze(repo, number, days) {
+    if (!state.unlocked) {
+      openKeyDialog(() => handleSnooze(repo, number, days));
+      return;
+    }
+    if (state.busy) return;
+    setBusy('item');
+    try {
+      const response = await request('/api/snooze', {
+        method: 'POST',
+        body: { repo, number: Number(number), days: Number(days) },
+      });
+      state.data = response.state;
+      state.unlocked = Boolean(response.state && response.state.operator && response.state.operator.authenticated);
+      render(true);
+      toast('Snoozed ' + repo + '#' + number + ' for ' + days + ' day' + (Number(days) === 1 ? '' : 's') + '.', 'ok');
+    } catch (error) {
+      handleActionError(error);
+    } finally {
+      setBusy(null);
+      if (state.data) render(false);
+    }
+  }
+
+  async function handleWake(repo, number) {
+    if (!state.unlocked) {
+      openKeyDialog(() => handleWake(repo, number));
+      return;
+    }
+    if (state.busy) return;
+    setBusy('item');
+    try {
+      const response = await request('/api/snooze', {
+        method: 'POST',
+        body: { repo, number: Number(number), remove: true },
+      });
+      state.data = response.state;
+      state.unlocked = Boolean(response.state && response.state.operator && response.state.operator.authenticated);
+      render(true);
+      toast('Woke ' + repo + '#' + number + '.', 'ok');
+    } catch (error) {
+      handleActionError(error);
+    } finally {
+      setBusy(null);
+      if (state.data) render(false);
+    }
+  }
+
+  async function handleMute(repo, number, muted) {
+    if (!state.unlocked) {
+      openKeyDialog(() => handleMute(repo, number, muted));
+      return;
+    }
+    if (state.busy) return;
+    setBusy('item');
+    try {
+      const response = await request('/api/mute', {
+        method: 'POST',
+        body: { repo, number: Number(number), muted: Boolean(muted) },
+      });
+      state.data = response.state;
+      state.unlocked = Boolean(response.state && response.state.operator && response.state.operator.authenticated);
+      render(true);
+      toast((muted ? 'Muted ' : 'Unmuted ') + repo + '#' + number + '.', 'ok');
+    } catch (error) {
+      handleActionError(error);
+    } finally {
+      setBusy(null);
+      if (state.data) render(false);
+    }
+  }
+
+  // --------------------------------------------------------- sweater + share
+  const HERO_DEFAULT = {
+    eyebrow: 'PERSONAL AGENT · FLY.IO HACK-MAS 2026',
+    titleEm: 'Nice List.',
+    lede: 'Tinsel is a personal GitHub chief-of-staff that lives on a Fly.io Sprite. It reads your open issues and pull requests through a Sprites connector, asks OpenRouter what matters, and waits for your okay before touching GitHub.',
+  };
+  const HERO_SWEATER = {
+    eyebrow: 'UGLY SWEATER MODE · FLY.IO HACK-MAS 2026',
+    titleEm: 'Nice List! 🎄',
+    lede: 'Ho ho ho! Tinsel is your gloriously overdressed GitHub elf. It still keeps every provider key in the Fly.io gateway, reads your repos through Sprites connectors, and waits for your okay before touching GitHub — now with extra tinsel.',
+  };
+
+  function populateSweaterSnow() {
+    const layer = $('sweater-snow');
+    if (!layer) return;
+    clear(layer);
+    if (!state.sweater) return;
+    const glyphs = ['❄', '✦', '★', '●', '❄', '✦'];
+    const colors = ['#fff7d6', '#ffd34e', '#ff8a8a', '#8ff0bd'];
+    for (let i = 0; i < 26; i += 1) {
+      const span = create('span', '', glyphs[i % glyphs.length]);
+      span.style.left = ((i * 37) % 100) + '%';
+      span.style.animationDuration = (7 + (i % 7) * 1.4) + 's';
+      span.style.animationDelay = (-(i % 9) * 1.3) + 's';
+      span.style.fontSize = (12 + (i % 5) * 5) + 'px';
+      span.style.color = colors[i % colors.length];
+      layer.appendChild(span);
+    }
+  }
+
+  function applySweaterMode(enabled, announce) {
+    state.sweater = Boolean(enabled);
+    document.body.classList.toggle('sweater-mode', state.sweater);
+    try { localStorage.setItem('tinsel_sweater', state.sweater ? '1' : '0'); } catch (error) { /* private mode */ }
+    const button = $('sweater-btn');
+    if (button) {
+      button.setAttribute('aria-pressed', String(state.sweater));
+      button.textContent = state.sweater ? 'Sweater: ON' : 'Ugly Sweater';
+    }
+    const copy = state.sweater ? HERO_SWEATER : HERO_DEFAULT;
+    setText('hero-eyebrow', copy.eyebrow);
+    setText('hero-title-em', copy.titleEm);
+    setText('hero-lede', copy.lede);
+    populateSweaterSnow();
+    if (announce) {
+      toast(state.sweater ? 'Ugly Sweater Mode engaged. Ho ho ho!' : 'Back to the cosy theme.', 'ok');
+    }
+  }
+
+  function roundRectPath(ctx, x, y, width, height, radius) {
+    const r = Math.min(radius, width / 2, height / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + width - r, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+    ctx.lineTo(x + width, y + height - r);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    ctx.lineTo(x + r, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function canvasWrapText(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const candidate = line ? line + ' ' + word : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        line = candidate;
+      } else {
+        if (line) lines.push(line);
+        line = word;
+        if (lines.length >= maxLines) break;
+      }
+    }
+    if (line && lines.length < maxLines) lines.push(line);
+    let truncated = false;
+    if (words.length && lines.length === maxLines) {
+      const consumed = lines.join(' ').split(/\s+/).length;
+      if (consumed < words.length) truncated = true;
+    }
+    lines.forEach((textLine, index) => {
+      let output = textLine;
+      if (truncated && index === lines.length - 1) {
+        while (ctx.measureText(output + '…').width > maxWidth && output.length > 1) output = output.slice(0, -1);
+        output += '…';
+      }
+      ctx.fillText(output, x, y + index * lineHeight);
+    });
+    return lines.length;
+  }
+
+  function drawShareCard() {
+    const canvas = $('share-canvas');
+    if (!canvas || !canvas.getContext) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    const data = state.data || {};
+    const latest = data.latest_run || null;
+    const stats = data.stats || {};
+    const settings = data.settings || {};
+    const sweater = state.sweater;
+    const displaySerif = sweater ? '"Comic Sans MS", "Chalkboard SE", "Marker Felt", cursive' : 'Georgia, "Times New Roman", serif';
+    const displaySans = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+    const palette = sweater
+      ? { bg1: '#8e1919', bg2: '#0c5c37', card: 'rgba(40,10,10,0.55)', stroke: '#ffd34e', title: '#fff3a8', accent: '#7dffb2', text: '#fff6cf', muted: '#ffe9c2', badge: '#ff3b3b' }
+      : { bg1: '#071b16', bg2: '#123f33', card: 'rgba(5,22,17,0.62)', stroke: 'rgba(246,236,212,0.22)', title: '#fff4d8', accent: '#f9de9c', text: '#f7edd6', muted: '#aebfb4', badge: '#2f8f6b' };
+
+    const gradient = ctx.createLinearGradient(0, 0, W, H);
+    gradient.addColorStop(0, palette.bg1);
+    gradient.addColorStop(0.55, sweater ? '#0c5c37' : '#0b2a22');
+    gradient.addColorStop(1, palette.bg2);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H);
+
+    if (sweater) {
+      ctx.save();
+      ctx.globalAlpha = 0.2;
+      ctx.strokeStyle = '#ffe36e';
+      ctx.lineWidth = 10;
+      for (let row = -20; row < H + 40; row += 54) {
+        ctx.beginPath();
+        for (let x = -20; x <= W + 20; x += 36) {
+          const y = row + ((x / 36) % 2 === 0 ? 0 : 22);
+          if (x === -20) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.save();
+      ctx.globalAlpha = 0.14;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      for (let x = -H; x < W; x += 46) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + H, H);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      ctx.save();
+      for (let i = 0; i < 46; i += 1) {
+        const sx = (i * 197 + 53) % W;
+        const sy = (i * 113 + 37) % H;
+        ctx.globalAlpha = 0.24 + (i % 4) * 0.1;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.2 + (i % 3) * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Fairy lights along the top.
+    const bulbColors = ['#f2c25b', '#ef6a6a', '#8fe0b7'];
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(40, 28);
+    ctx.quadraticCurveTo(W / 2, 58, W - 40, 28);
+    ctx.stroke();
+    for (let i = 0; i < 16; i += 1) {
+      const t = i / 15;
+      const lx = 40 + (W - 80) * t;
+      const ly = 28 + Math.sin(Math.PI * t) * 26 + 6;
+      ctx.fillStyle = bulbColors[i % 3];
+      ctx.shadowColor = bulbColors[i % 3];
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+
+    // Brand line.
+    ctx.fillStyle = palette.accent;
+    ctx.font = '800 20px ' + displaySans;
+    ctx.fillText('✦ TINSEL', 70, 108);
+    ctx.fillStyle = palette.muted;
+    ctx.font = '600 15px ' + displaySans;
+    ctx.fillText('PERSONAL AGENT ON FLY.IO SPRITES', 70, 134);
+
+    // Mode / event badge.
+    const badgeText = sweater ? 'UGLY SWEATER MODE' : 'FLY.IO HACK-MAS 2026';
+    ctx.font = '800 16px ' + displaySans;
+    const badgeWidth = ctx.measureText(badgeText).width + 34;
+    roundRectPath(ctx, W - 70 - badgeWidth, 92, badgeWidth, 38, 19);
+    ctx.fillStyle = palette.badge;
+    ctx.fill();
+    ctx.fillStyle = sweater ? '#5a1010' : '#fff6df';
+    if (sweater) {
+      roundRectPath(ctx, W - 70 - badgeWidth, 92, badgeWidth, 38, 19);
+      ctx.fillStyle = '#ffd34e';
+      ctx.fill();
+      ctx.fillStyle = '#5a1010';
+    }
+    ctx.fillText(badgeText, W - 70 - badgeWidth + 17, 117);
+
+    // Headline.
+    ctx.fillStyle = palette.title;
+    ctx.font = '700 46px ' + displaySerif;
+    const headline = latest && latest.headline ? latest.headline : 'Your repos made the Nice List.';
+    canvasWrapText(ctx, headline, 70, 220, W - 140, 52, 2);
+
+    // Left card: top nice item or latest summary.
+    const leftX = 70;
+    const leftY = 328;
+    const leftW = 640;
+    const leftH = 200;
+    roundRectPath(ctx, leftX, leftY, leftW, leftH, 24);
+    ctx.fillStyle = palette.card;
+    ctx.fill();
+    ctx.strokeStyle = palette.stroke;
+    ctx.lineWidth = sweater ? 4 : 2;
+    ctx.stroke();
+
+    const topItem = latest && Array.isArray(latest.nice) && latest.nice.length ? latest.nice[0] : null;
+    ctx.fillStyle = palette.accent;
+    ctx.font = '800 16px ' + displaySans;
+    ctx.fillText(topItem ? 'TOP OF THE NICE LIST' : 'LATEST BRIEF', leftX + 28, leftY + 42);
+    if (topItem) {
+      ctx.fillStyle = palette.muted;
+      ctx.font = '600 18px ui-monospace, Menlo, monospace';
+      ctx.fillText((topItem.repo || 'repo') + '#' + topItem.number + ' · ' + String(topItem.kind || 'issue').toUpperCase(), leftX + 28, leftY + 76);
+      ctx.fillStyle = palette.text;
+      ctx.font = '700 27px ' + displaySerif;
+      canvasWrapText(ctx, topItem.title || 'Untitled', leftX + 28, leftY + 116, leftW - 56, 34, 2);
+      ctx.fillStyle = palette.muted;
+      ctx.font = '500 17px ' + displaySans;
+      canvasWrapText(ctx, topItem.next_step || '', leftX + 28, leftY + 176, leftW - 56, 22, 1);
+    } else {
+      ctx.fillStyle = palette.text;
+      ctx.font = '600 24px ' + displaySerif;
+      canvasWrapText(ctx, latest && latest.summary ? latest.summary : 'Run Tinsel to turn open issues and pull requests into a Nice List and Naughty List.', leftX + 28, leftY + 94, leftW - 56, 33, 3);
+    }
+
+    // Right card: stats.
+    const rightX = 750;
+    const rightW = W - rightX - 70;
+    roundRectPath(ctx, rightX, leftY, rightW, leftH, 24);
+    ctx.fillStyle = palette.card;
+    ctx.fill();
+    ctx.strokeStyle = palette.stroke;
+    ctx.lineWidth = sweater ? 4 : 2;
+    ctx.stroke();
+    const rows = [
+      [String(stats.runs || 0), 'briefs remembered'],
+      [String(stats.actions_delivered || 0), 'actions delivered'],
+      [String((settings.watch_repos || []).length), 'repos watched'],
+    ];
+    rows.forEach(([value, label], index) => {
+      const ry = leftY + 46 + index * 52;
+      ctx.fillStyle = palette.accent;
+      ctx.font = '700 32px ' + displaySerif;
+      ctx.fillText(value, rightX + 28, ry);
+      ctx.fillStyle = palette.muted;
+      ctx.font = '600 16px ' + displaySans;
+      ctx.fillText(label, rightX + 98, ry - 2);
+    });
+
+    // Footer.
+    ctx.strokeStyle = palette.stroke;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(70, 566);
+    ctx.lineTo(W - 70, 566);
+    ctx.stroke();
+    ctx.fillStyle = palette.muted;
+    ctx.font = '600 16px ' + displaySans;
+    ctx.fillText('GitHub + OpenRouter through Sprites connectors · no provider keys in the Sprite', 70, 596);
+    ctx.fillStyle = palette.accent;
+    ctx.font = '800 16px ' + displaySans;
+    const hostText = location.host || 'tinsel';
+    const hostWidth = ctx.measureText(hostText).width;
+    ctx.fillText(hostText, W - 70 - hostWidth, 596);
+
+    const download = $('share-download');
+    if (download) {
+      try {
+        download.href = canvas.toDataURL('image/png');
+        download.download = sweater ? 'tinsel-ugly-sweater-card.png' : 'tinsel-share-card.png';
+      } catch (error) {
+        download.href = '#';
+      }
+    }
+  }
+
+  function openShareDialog() {
+    const dialog = $('share-dialog');
+    if (!dialog) return;
+    drawShareCard();
+    if (!dialog.open) {
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+    }
+  }
+
+  function closeShareDialog() {
+    const dialog = $('share-dialog');
+    if (!dialog) return;
+    if (dialog.open) dialog.close();
+    else dialog.removeAttribute('open');
+  }
+
   function handleActionError(error) {
     const message = (error && error.message) || 'Something went wrong.';
     if (error && error.status === 401) {
@@ -878,7 +1824,7 @@
       toast(message, 'warn');
       return;
     }
-    if (error && ['github_not_connected', 'github_restricted', 'github_unavailable', 'gateway_unavailable'].includes(error.code)) {
+    if (error && ['github_not_connected', 'github_restricted', 'github_unavailable', 'gateway_unavailable', 'openrouter_not_connected', 'ask_not_found'].includes(error.code)) {
       loadState({ silent: true }).catch(() => {});
       toast(message, 'warn');
       return;
@@ -929,6 +1875,113 @@
       });
     }
 
+    const sweaterBtn = $('sweater-btn');
+    if (sweaterBtn) {
+      sweaterBtn.addEventListener('click', () => applySweaterMode(!state.sweater, true));
+    }
+
+    const shareBtn = $('share-btn');
+    if (shareBtn) shareBtn.addEventListener('click', openShareDialog);
+    const shareClose = $('share-close');
+    if (shareClose) shareClose.addEventListener('click', closeShareDialog);
+    const shareCloseX = $('share-close-x');
+    if (shareCloseX) shareCloseX.addEventListener('click', closeShareDialog);
+    const shareDialog = $('share-dialog');
+    if (shareDialog) {
+      shareDialog.addEventListener('click', (event) => {
+        if (event.target === shareDialog) closeShareDialog();
+      });
+    }
+
+    const askBtn = $('ask-btn');
+    if (askBtn) askBtn.addEventListener('click', handleAsk);
+    const askInput = $('ask-input');
+    if (askInput) {
+      askInput.addEventListener('keydown', (event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+          event.preventDefault();
+          handleAsk();
+        }
+      });
+    }
+    document.querySelectorAll('[data-ask-suggestion]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const input = $('ask-input');
+        if (input) {
+          input.value = chip.dataset.askSuggestion || '';
+          input.focus();
+        }
+      });
+    });
+    const askList = $('ask-list');
+    if (askList) {
+      askList.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!target || !target.closest) return;
+        const approve = target.closest('[data-ask-apply]');
+        if (approve) {
+          handleAskApply(approve.dataset.askApply);
+          return;
+        }
+        const dismiss = target.closest('[data-ask-dismiss]');
+        if (dismiss) handleAskDismiss(dismiss.dataset.askDismiss);
+      });
+    }
+
+    ['nice-list', 'naughty-list'].forEach((id) => {
+      const container = $(id);
+      if (!container) return;
+      container.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!target || !target.closest) return;
+        const button = target.closest('[data-item-action]');
+        if (!button) return;
+        const repo = button.dataset.repo || '';
+        const number = Number(button.dataset.number);
+        if (!repo || !Number.isFinite(number)) return;
+        if (button.dataset.itemAction === 'snooze') {
+          const tools = button.closest('.item-tools');
+          const select = tools ? tools.querySelector('.snooze-select') : null;
+          handleSnooze(repo, number, select ? Number(select.value) : 3);
+        } else if (button.dataset.itemAction === 'mute') {
+          handleMute(repo, number, true);
+        }
+      });
+    });
+
+    const snoozeList = $('snooze-list');
+    if (snoozeList) {
+      snoozeList.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!target || !target.closest) return;
+        const wake = target.closest('[data-snooze-wake]');
+        if (wake) {
+          handleWake(wake.dataset.repo || '', Number(wake.dataset.number));
+          return;
+        }
+        const unmute = target.closest('[data-mute-remove]');
+        if (unmute) handleMute(unmute.dataset.repo || '', Number(unmute.dataset.number), false);
+      });
+    }
+
+    const addRepoBtn = $('add-repo-btn');
+    if (addRepoBtn) addRepoBtn.addEventListener('click', addWatchRow);
+    const watchlistRows = $('watchlist-rows');
+    if (watchlistRows) {
+      watchlistRows.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!target || !target.closest) return;
+        const remove = target.closest('[data-remove-row]');
+        if (remove) {
+          const row = remove.closest('[data-repo-row]');
+          if (row) row.remove();
+          return;
+        }
+        const unmute = target.closest('[data-mute-remove]');
+        if (unmute) handleMute(unmute.dataset.repo || '', Number(unmute.dataset.number), false);
+      });
+    }
+
     const keyForm = $('key-form');
     if (keyForm) keyForm.addEventListener('submit', handleUnlock);
     const keyCancel = $('key-cancel');
@@ -945,12 +1998,15 @@
   }
 
   function start() {
+    applySweaterMode(state.sweater, false);
     wireEvents();
     loadState().catch(() => {});
     setInterval(() => {
       if (document.visibilityState !== 'visible' || state.busy) return;
       const dialog = $('key-dialog');
       if (dialog && dialog.open) return;
+      const share = $('share-dialog');
+      if (share && share.open) return;
       loadState({ silent: true }).catch(() => {});
     }, 30000);
   }
