@@ -12,7 +12,8 @@ Target length: **2:45–2:55** (hard cap: 3:00). Video demos are optional but ea
 - [ ] You have your **operator key** copied somewhere private (from deploy output; not shown on screen while typing).
 - [ ] Browser zoom is comfortable and notifications are silenced. Use a clean browser window.
 - [ ] Prepare a second tab with the GitHub repo open so you can show the real action result at the end.
-- [ ] Dry-run the flow once so the first on-camera run is quick. The OpenRouter `openrouter/free` route can take 20–45 seconds; the built-in fallback is instant.
+- [ ] Dry-run the flow once so the first on-camera run is quick. The OpenRouter `openrouter/free` route can take 20–45 seconds; if it takes longer than 75 seconds, Tinsel automatically falls back to its built-in triage and says so in the brief.
+- [ ] The live demo currently has one OpenRouter-planned run with **three delivered actions** (labels `bug` + `tinsel/urgent` on issue #5, and comments on issues #5 and #2). For the video you can either show that completed run as proof, or press **Run Tinsel now** for a fresh brief and approve any new actions.
 
 ## Shot list and narration
 
