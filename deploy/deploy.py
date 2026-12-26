@@ -34,6 +34,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 API_BASE = os.environ.get("SPRITES_API_BASE", "https://api.sprites.dev/v1").rstrip("/")
@@ -42,6 +43,7 @@ SPRITE_LABEL = "tinsel-agent"
 APP_DIR = "/home/sprite/tinsel"
 APP_TARBALL = "/tmp/tinsel-app.tar.gz"
 APP_TARBALL_MAX = 15 * 1024 * 1024
+AUTOMATION_NAME = "morning-brief"
 GITHUB_ALLOWED = ["/user", "/repos/*", "/issues", "/issues/*"]
 OPENROUTER_ALLOWED = ["/v1/chat/completions", "/v1/models"]
 
@@ -211,12 +213,16 @@ def normalize_sprite_name(value: str) -> str:
 
 def build_tar(repo_root: Path) -> bytes:
     app_path = repo_root / "app"
+    root_script = repo_root / "tinsel.py"
     if not (app_path / "server.py").exists():
         raise DeployError(f"Could not find {app_path / 'server.py'}. Run this script from the Tinsel repository.")
+    if not root_script.exists():
+        raise DeployError(f"Could not find {root_script}. Run this script from the Tinsel repository.")
     buffer = io.BytesIO()
     skip_parts = {"__pycache__", ".pytest_cache", ".mypy_cache"}
+    paths = sorted(app_path.rglob("*")) + [root_script]
     with tarfile.open(fileobj=buffer, mode="w:gz", compresslevel=9) as archive:
-        for path in sorted(app_path.rglob("*")):
+        for path in paths:
             rel = path.relative_to(repo_root)
             if any(part in skip_parts for part in rel.parts):
                 continue
@@ -346,7 +352,8 @@ def register_service(token: str, name: str, env: dict[str, str]) -> None:
         "restart": "always",
         "description": (
             "Tinsel personal GitHub agent. GET /api/health is liveness; GET /api/state returns read-only state; "
-            "POST /api/run, /api/apply and /api/settings require an X-Tinsel-Key header."
+            "POST /api/run, /api/apply, /api/settings, /api/ask, /api/ask/apply, /api/ask/dismiss, /api/snooze and "
+            "/api/mute require an X-Tinsel-Key header."
         ),
     }
     _, body = api_request(token, "PUT", f"/sprites/{name}/services/http", payload=payload, timeout=120)
@@ -472,6 +479,83 @@ def configure_connectors(token: str, sprite_name: str, org: str) -> dict[str, An
     return result
 
 
+def configure_automation(
+    token: str,
+    sprite_name: str,
+    hour: int,
+    minute: int,
+    tz_name: str,
+    enabled: bool = True,
+) -> dict[str, Any]:
+    """Create, update or pause the Sprites 2 morning-brief automation."""
+    path = f"/sprites/{sprite_name}/automations/{AUTOMATION_NAME}"
+    status, body = api_request(token, "GET", path, allow_status=(404,))
+    existing: dict[str, Any] | None = None
+    if status == 200 and body.strip():
+        try:
+            parsed = json.loads(body.decode("utf-8"))
+            existing = parsed.get("data") if isinstance(parsed, dict) else None
+        except ValueError:
+            existing = None
+    result: dict[str, Any] = {
+        "name": AUTOMATION_NAME,
+        "enabled": bool(enabled),
+        "hour": int(hour),
+        "minute": int(minute),
+        "timezone": tz_name,
+        "cron": f"{int(minute)} {int(hour)} * * *",
+        "next_run_at": None,
+        "next_runs": [],
+    }
+    if not enabled:
+        if existing is not None:
+            api_json(token, "PATCH", path, payload={"enabled": False})
+        return result
+
+    expression = f"{int(minute)} {int(hour)} * * *"
+    when: dict[str, Any] = {"type": "cron", "expression": expression}
+    if existing is not None:
+        existing_when = existing.get("when") if isinstance(existing.get("when"), dict) else {}
+        existing_tz = str(existing_when.get("timezone") or "UTC")
+        if existing_tz != tz_name:
+            # Changing a Sprites 2 automation's timezone requires recreating it.
+            api_json(token, "DELETE", path)
+            when["timezone"] = tz_name
+        # If the timezone is unchanged, omit it on update so the API keeps the current zone.
+    else:
+        when["timezone"] = tz_name
+
+    payload = {
+        "when": when,
+        "action": {
+            "type": "exec",
+            "argv": ["/usr/bin/python3", f"{APP_DIR}/tinsel.py", "morning"],
+            "timeout": 240,
+            "after": "sleep_if_woken",
+        },
+        "enabled": True,
+    }
+    response = api_json(token, "PUT", path, payload=payload)
+    data = response.get("data") if isinstance(response, dict) and isinstance(response.get("data"), dict) else {}
+    result["next_run_at"] = data.get("next_run_at")
+    result["next_runs"] = data.get("next_runs") or []
+    return result
+
+
+def print_automation_summary(automation: dict[str, Any] | None, error: str = "") -> None:
+    if error:
+        print("Morning brief automation: warning — " + error)
+        return
+    if not isinstance(automation, dict):
+        return
+    if not automation.get("enabled"):
+        print("Morning brief automation: paused (TINSEL_BRIEF_ENABLED=0).")
+        return
+    hhmm = f"{int(automation['hour']):02d}:{int(automation['minute']):02d}"
+    summary = f"Morning brief automation: daily at {hhmm} {automation.get('timezone')} (next: {automation.get('next_run_at') or 'scheduled by Sprites'})"
+    print(summary)
+
+
 def parse_repo_args(values: list[str] | None) -> list[str]:
     if not values:
         return []
@@ -531,6 +615,34 @@ def build_env(
     if code_url and not re.match(r"^https?://", code_url, flags=re.IGNORECASE):
         raise DeployError("--code-url must start with http:// or https://")
 
+    if args.brief_hour is not None:
+        hour = args.brief_hour
+    else:
+        try:
+            hour = int(existing_env.get("TINSEL_BRIEF_HOUR", "7"))
+        except ValueError:
+            hour = 7
+    if args.brief_minute is not None:
+        minute = args.brief_minute
+    else:
+        try:
+            minute = int(existing_env.get("TINSEL_BRIEF_MINUTE", "0"))
+        except ValueError:
+            minute = 0
+    if not (0 <= hour <= 23):
+        raise DeployError("--brief-hour must be between 0 and 23.")
+    if not (0 <= minute <= 59):
+        raise DeployError("--brief-minute must be between 0 and 59.")
+    if args.brief_tz is not None:
+        tz_name = args.brief_tz.strip() or "Asia/Jakarta"
+    else:
+        tz_name = existing_env.get("TINSEL_BRIEF_TIMEZONE", "Asia/Jakarta") or "Asia/Jakarta"
+    try:
+        ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise DeployError(f"Unknown timezone '{tz_name}'. Use an IANA name like Asia/Jakarta or UTC.") from None
+    brief_enabled = "0" if args.no_automation else "1"
+
     env = {
         "PYTHONUNBUFFERED": "1",
         "TINSEL_DATA_DIR": APP_DIR + "/data",
@@ -540,6 +652,11 @@ def build_env(
         "TINSEL_MODEL": model,
         "TINSEL_AUTO_APPLY": auto,
         "TINSEL_CODE_URL": code_url,
+        "TINSEL_BRIEF_ENABLED": brief_enabled,
+        "TINSEL_BRIEF_HOUR": str(int(hour)),
+        "TINSEL_BRIEF_MINUTE": str(int(minute)),
+        "TINSEL_BRIEF_TIMEZONE": tz_name,
+        "TINSEL_BRIEF_AUTOMATION": AUTOMATION_NAME,
     }
     return env, key
 
@@ -561,6 +678,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--code-url", default=None, help="Public source URL shown in the dashboard footer")
     parser.add_argument("--connectors-only", action="store_true", help="Only configure connector access policies and exit")
     parser.add_argument("--skip-connectors", action="store_true", help="Do not touch connector access policies")
+    parser.add_argument("--brief-hour", type=int, default=None, help="Morning brief hour in local time (default: 7)")
+    parser.add_argument("--brief-minute", type=int, default=None, help="Morning brief minute (default: 0)")
+    parser.add_argument("--brief-tz", default=None, help="IANA timezone for the morning brief (default: Asia/Jakarta)")
+    parser.add_argument("--no-automation", action="store_true", help="Pause the daily morning brief automation")
     args = parser.parse_args(argv)
 
     token = (args.token or "").strip()
@@ -633,6 +754,22 @@ def main(argv: list[str] | None = None) -> int:
             connectors = configure_connectors(token, sprite_name, org)
             print_connector_summary(connectors, sprite_name, org)
 
+        automation_result: dict[str, Any] | None = None
+        automation_error = ""
+        try:
+            automation_result = configure_automation(
+                token,
+                sprite_name,
+                int(env["TINSEL_BRIEF_HOUR"]),
+                int(env["TINSEL_BRIEF_MINUTE"]),
+                env["TINSEL_BRIEF_TIMEZONE"],
+                enabled=(env["TINSEL_BRIEF_ENABLED"] == "1"),
+            )
+            print_automation_summary(automation_result)
+        except DeployError as exc:
+            automation_error = str(exc)
+            print_automation_summary(None, error=automation_error)
+
         public_url = sprite_url.rstrip("/") + "/"
         print("")
         print("=" * 68)
@@ -644,8 +781,17 @@ def main(argv: list[str] | None = None) -> int:
             print("URL access:    private (use a Sprites token or Fly.io sign-in to open it)")
         else:
             print("URL access:    public")
+        if automation_error:
+            print("Morning brief: automation warning (see above)")
+        elif automation_result and automation_result.get("enabled"):
+            print(
+                f"Morning brief: daily at {int(automation_result['hour']):02d}:{int(automation_result['minute']):02d} "
+                f"{automation_result['timezone']} via Sprites automation '{AUTOMATION_NAME}'"
+            )
+        else:
+            print("Morning brief: automation paused")
         print(f"Operator key:  {operator_key}")
-        print("               Save this privately. It unlocks Run, Approve and Settings in the dashboard.")
+        print("               Save this privately. It unlocks Run, Approve, Settings and Ask Tinsel in the dashboard.")
         print("")
         print("Useful commands:")
         print(f"  SPRITES_TOKEN=... python3 deploy/deploy.py --name {sprite_name} --connectors-only")

@@ -189,7 +189,16 @@ class TinselHandler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------------- POST
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
-        if path not in {"/api/run", "/api/apply", "/api/settings"}:
+        if path not in {
+            "/api/run",
+            "/api/apply",
+            "/api/settings",
+            "/api/ask",
+            "/api/ask/apply",
+            "/api/ask/dismiss",
+            "/api/snooze",
+            "/api/mute",
+        }:
             self._send_json(404, {"error": "not_found", "message": "Unknown API endpoint."})
             return
         if not self._require_key():
@@ -222,6 +231,53 @@ class TinselHandler(BaseHTTPRequestHandler):
             if path == "/api/settings":
                 settings = self.agent.update_settings(payload)
                 self._send_json(200, {"ok": True, "settings": settings, "state": self._state_payload()})
+                return
+            if path == "/api/ask":
+                prompt = payload.get("prompt")
+                if not isinstance(prompt, str):
+                    self._send_json(400, {"error": "bad_request", "message": "prompt must be a string."})
+                    return
+                ask = self.agent.ask(prompt)
+                self._send_json(200, {"ok": True, "ask": ask, "state": self._state_payload()})
+                return
+            if path == "/api/ask/apply":
+                try:
+                    ask_id = int(payload.get("ask_id"))
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "bad_request", "message": "ask_id is required."})
+                    return
+                action_ids = payload.get("action_ids")
+                if action_ids is not None and not isinstance(action_ids, list):
+                    self._send_json(400, {"error": "bad_request", "message": "action_ids must be a list."})
+                    return
+                ask = self.agent.apply_ask(ask_id, action_ids)
+                self._send_json(200, {"ok": True, "ask": ask, "state": self._state_payload()})
+                return
+            if path == "/api/ask/dismiss":
+                try:
+                    ask_id = int(payload.get("ask_id"))
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "bad_request", "message": "ask_id is required."})
+                    return
+                ask = self.agent.dismiss_ask(ask_id)
+                self._send_json(200, {"ok": True, "ask": ask, "state": self._state_payload()})
+                return
+            if path == "/api/snooze":
+                self.agent.set_snooze(
+                    str(payload.get("repo") or ""),
+                    payload.get("number"),
+                    payload.get("days", 3),
+                    remove=bool(payload.get("remove", False)),
+                )
+                self._send_json(200, {"ok": True, "state": self._state_payload()})
+                return
+            if path == "/api/mute":
+                self.agent.set_muted(
+                    str(payload.get("repo") or ""),
+                    payload.get("number"),
+                    bool(payload.get("muted", True)),
+                )
+                self._send_json(200, {"ok": True, "state": self._state_payload()})
                 return
         except AgentError as exc:
             self._send_json(exc.status, exc.to_dict())

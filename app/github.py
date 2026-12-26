@@ -146,6 +146,7 @@ class GitHubClient:
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {"title": title, "body": body}
         if labels:
+            self.ensure_labels(repo, labels)
             payload["labels"] = labels
         data = self._call(f"/repos/{repo}/issues", method="POST", payload=payload)
         if not isinstance(data, dict):
@@ -156,7 +157,45 @@ class GitHubClient:
             "title": str(data.get("title") or title),
         }
 
-    def _ensure_labels(self, repo: str, labels: list[str]) -> None:
+    def find_issue_by_title(self, repo: str, title: str) -> dict[str, Any] | None:
+        """Find an issue (not a PR) in repo whose title matches exactly."""
+        data = self._call(f"/repos/{repo}/issues?state=all&per_page=50&sort=created&direction=desc")
+        if not isinstance(data, list):
+            return None
+        for raw in data:
+            if not isinstance(raw, dict) or raw.get("pull_request") is not None:
+                continue
+            if str(raw.get("title") or "") == title:
+                return {
+                    "number": raw.get("number"),
+                    "html_url": str(raw.get("html_url") or ""),
+                    "title": str(raw.get("title") or ""),
+                    "body": str(raw.get("body") or ""),
+                }
+        return None
+
+    def update_issue(
+        self,
+        repo: str,
+        number: int,
+        title: str | None = None,
+        body: str | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        if title is not None:
+            payload["title"] = title
+        if body is not None:
+            payload["body"] = body
+        data = self._call(f"/repos/{repo}/issues/{int(number)}", method="PATCH", payload=payload)
+        if not isinstance(data, dict):
+            raise GatewayError(502, "github_bad_response", "GitHub returned an unexpected issue response.")
+        return {
+            "number": data.get("number"),
+            "html_url": str(data.get("html_url") or ""),
+            "title": str(data.get("title") or title or ""),
+        }
+
+    def ensure_labels(self, repo: str, labels: list[str]) -> None:
         existing: set[str] = set()
         try:
             data = self._call(f"/repos/{repo}/labels?per_page=100")
@@ -180,6 +219,9 @@ class GitHubClient:
                 # will surface when adding the label to the issue.
                 if exc.status != 422:
                     raise
+
+    def _ensure_labels(self, repo: str, labels: list[str]) -> None:
+        self.ensure_labels(repo, labels)
 
     def add_labels(self, repo: str, number: int, labels: list[str]) -> dict[str, Any]:
         path = f"/repos/{repo}/issues/{int(number)}/labels"
