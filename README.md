@@ -8,6 +8,7 @@ Built for **Fly.io Hack-mas 2026** (December 26, 2026 – January 1, 2027).
 
 - Live demo: <https://tinsel-camxj.sprites.app/>
 - Source: <https://github.com/rayhanmaulana040519-source/tinsel>
+- Hack-mas post on X: <https://x.com/rayhanmlna/status/2136931078636269947>
 - Built with a zero-dependency Python 3 standard library app and SQLite on the Sprite's persistent disk.
 
 > The demo dashboard is public and read-only. Mutating controls (Run, Approve, Settings) require the operator key printed by the deploy script.

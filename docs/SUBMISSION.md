@@ -16,15 +16,15 @@ Fill in the personal fields yourself; copy the project fields as written.
 | **Which Sprites connector (or connectors) did you use?** | Two: GitHub (OAuth) for issues, pull requests, labels, comments, brief publication and updates; and OpenRouter (managed Sprites connector) for daily planning and Ask Tinsel task plans. Provider credentials stay in the Fly.io gateway and are never present in the Sprite. |
 | **Link to your code (public github repo)** | https://github.com/rayhanmaulana040519-source/tinsel |
 | **Link to your demo (tell your agent to make the url public)** | https://tinsel-camxj.sprites.app/ |
-| **Link to your post on X, Bluesky, LinkedIn, or Reddit (the one where you tagged @flydotio)** | `[paste the public post URL after posting]` |
+| **Link to your post on X, Bluesky, LinkedIn, or Reddit (the one where you tagged @flydotio)** | https://x.com/rayhanmlna/status/2136931078636269947 |
 | **Is there anything else you'd like the judges to know?** | Tinsel is built on Sprites 2 with a zero-dependency Python stdlib app, SQLite memory on the Sprite's persistent disk, and 25 unit tests. Both connectors are scoped to the `tinsel` Sprite prefix with endpoint allowlists. In the live demo: an OpenRouter-planned run delivered three real GitHub actions (labels `bug` + `tinsel/urgent` and a comment on issue #5, plus a comment on issue #2); the Sprites 2 `morning-brief` automation (07:00 Asia/Jakarta) created and then idempotently updated the single `Tinsel Daily Brief — 2026-12-27` issue (#6); and Ask Tinsel planned, previewed and then executed a label + supportive comment on issue #6, recording the result in memory. A fresh OpenRouter-planned run is waiting in Elf Post with three pending comments ready for approval. The dashboard is public and read-only; mutations require an operator key. LLM output is canonicalised against real GitHub items, limited to four safe actions, and falls back to deterministic triage if OpenRouter is slow. Built during Hack-mas 2026. |
 
 ## Pre-submission checklist
 
-- [ ] Public code repo exists and opens while logged out: https://github.com/rayhanmaulana040519-source/tinsel
-- [ ] Public demo URL opens while logged out and shows **Sprite connected**, the published brief link, Ask Tinsel, watchlist status and Ugly Sweater toggle: https://tinsel-camxj.sprites.app/
-- [ ] GitHub connector is connected, scoped to the `tinsel` prefix, and real actions succeeded on GitHub.
-- [ ] OpenRouter planner is connected; daily automation `morning-brief` is enabled and next wake is shown in the dashboard.
-- [ ] The social post is published on X, Bluesky, LinkedIn or Reddit and tags **@flydotio**; attach a screenshot, the generated Share card PNG, or a short demo video.
-- [ ] The Google Form is submitted and the confirmation screen is saved.
-- [ ] Operator key and Sprites token are stored privately; neither is committed to the repo.
+- [x] Public code repo exists and opens while logged out: https://github.com/rayhanmaulana040519-source/tinsel
+- [x] Public demo URL opens while logged out and shows **Sprite connected**, the published brief link, Ask Tinsel, watchlist status and Ugly Sweater toggle: https://tinsel-camxj.sprites.app/
+- [x] GitHub connector is connected, scoped to the `tinsel` prefix, and real actions succeeded on GitHub.
+- [x] OpenRouter planner is connected; daily automation `morning-brief` is enabled and next wake is shown in the dashboard.
+- [x] The social post is published on X tagging **@flydotio** (with a generated Tinsel share image): https://x.com/rayhanmlna/status/2136931078636269947
+- [x] The Google Form was submitted on December 27, 2026 (confirmation: "Jawaban Anda telah direkam.").
+- [x] Operator key and Sprites token are stored privately; neither is committed to the repo.
