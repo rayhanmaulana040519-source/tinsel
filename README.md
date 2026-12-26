@@ -66,7 +66,7 @@ Built for **Fly.io Hack-mas 2026** (December 26, 2026 – January 1, 2027).
 
 1. **Fly.io account** — sign up at <https://fly.io/app/sign-up?s=hackmas>. Organizations new to Sprites start on **Sprites 2**, which this repo targets. If your organization already uses Sprites, turn on Sprites 2 in organization settings or create a separate Sprites 2 organization.
 2. **Sprites API token** — create one at <https://fly.io/dashboard/personal/sprites/tokens>. It starts with `fm2_` for Sprites 2 organizations. Keep it private.
-3. **GitHub connector** — in the Fly.io dashboard open your organization → **Sprites → Connectors → Add connector → GitHub**, authorize GitHub (`repo`, `read:org`), then open the connector and make sure the Sprite named `tinsel` is allowed. Saving a name prefix of `tinsel` is the least-privilege choice.
+3. **GitHub connector** — in the Fly.io dashboard open your organization → **Sprites → Connectors → Add connector → GitHub**, authorize GitHub (`public_repo`, `read:org` is enough for public repos; request `repo` if Tinsel should read and act on private repos too), then open the connector and make sure the Sprite named `tinsel` is allowed. Saving a name prefix of `tinsel` is the least-privilege choice.
 4. **OpenRouter connector** — nothing to do: the deploy script provisions the managed OpenRouter connector and scopes its access policy. No OpenRouter account is required. The default model `openrouter/free` uses OpenRouter's free routing; paid models require prepaid OpenRouter credits or a BYOK OpenRouter connection.
 
 ### Deploy
@@ -113,7 +113,7 @@ The deploy script writes least-privilege access policies using the Sprite name p
 
 | Connector | Access policy | Allowed endpoints | Notes |
 | --- | --- | --- | --- |
-| GitHub | `name_prefix: "tinsel"` | `/user`, `/repos/*`, `/issues`, `/issues/*` | OAuth scopes `repo`, `read:org`; token stored by Fly.io. |
+| GitHub | `name_prefix: "tinsel"` | `/user`, `/repos/*`, `/issues`, `/issues/*` | OAuth scopes `public_repo`, `read:org` for public repos (use `repo` for private repos); token stored by Fly.io. |
 | OpenRouter (managed) | `name_prefix: "tinsel"` | `/v1/chat/completions`, `/v1/models` | No OpenRouter account or key; usage is billed through Sprites. |
 
 `TINSEL_GATEWAY_ENDPOINTS` can override gateway discovery endpoints. By default Tinsel tries `http://sprite.internal/v1/gateway` (Sprites 2) and `https://api.sprites.dev/v1/gateway` (Sprites 1 legacy).
